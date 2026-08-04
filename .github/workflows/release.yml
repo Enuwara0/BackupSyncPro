@@ -1,0 +1,172 @@
+# ──────────────────────────────────────────────────────────────────────────────
+# BackupSync Pro — Multi-Platform Release Workflow
+#
+# Triggers on any tag matching `v*` (e.g. v1.0.0, v2.3.1-beta).
+# Builds a native PyInstaller binary on each OS in parallel, then attaches
+# all three artifacts to a single GitHub Release.
+# ──────────────────────────────────────────────────────────────────────────────
+
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write   # Required to create/update GitHub Releases
+
+# ── Matrix ────────────────────────────────────────────────────────────────────
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false   # Let all three runners finish even if one fails
+      matrix:
+        include:
+          # ── Windows ──────────────────────────────────────────────────────────
+          - os: windows-latest
+            artifact_name: BackupSyncPro-Windows
+            # PyInstaller produces dist/BackupSyncPro.exe on Windows
+            binary_path: dist/BackupSyncPro.exe
+            icon_flag: --icon=assets/icon.ico
+
+          # ── macOS ────────────────────────────────────────────────────────────
+          - os: macos-latest
+            artifact_name: BackupSyncPro-macOS
+            # PyInstaller produces dist/BackupSyncPro.app on macOS
+            binary_path: dist/BackupSyncPro.app
+            icon_flag: --icon=assets/icon.icns
+
+          # ── Linux ────────────────────────────────────────────────────────────
+          - os: ubuntu-latest
+            artifact_name: BackupSyncPro-Linux
+            # PyInstaller produces a single-file ELF binary on Linux
+            binary_path: dist/BackupSyncPro
+            icon_flag: --icon=assets/icon.png
+
+    # ── Steps ──────────────────────────────────────────────────────────────────
+    steps:
+      # 1. Check out the repository
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Set up Python (pin to 3.11 for broad compatibility)
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      # 3. Install runtime + build dependencies
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # 4. macOS only — install Qt platform plugins required by PyQt6
+      - name: Install macOS system dependencies
+        if: runner.os == 'macOS'
+        run: brew install create-dmg || true   # optional: wrap .app into a DMG
+
+      # 5. Linux only — install xcb/GL libraries required by PyQt6
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            libxcb-xinerama0 \
+            libxcb-cursor0 \
+            libgl1 \
+            libglib2.0-0
+
+      # 6. Build the binary with PyInstaller
+      #    --onefile    → single executable (Linux/Windows)
+      #    --windowed   → no console window on Windows/macOS
+      #    --name       → output binary name
+      #    --add-data   → bundle the assets/ folder beside the binary
+      #    --icon       → OS-specific icon (matrix variable)
+      #    --noconfirm  → overwrite previous dist/ without prompting
+      - name: Build with PyInstaller
+        run: >
+          pyinstaller
+          --onefile
+          --windowed
+          --name BackupSyncPro
+          --add-data "assets${{ runner.os == 'Windows' && ';' || ':' }}assets"
+          ${{ matrix.icon_flag }}
+          --noconfirm
+          main.py
+
+      # ── macOS: wrap .app into a DMG for a nicer download ──────────────────
+      - name: Create DMG (macOS only)
+        if: runner.os == 'macOS'
+        run: |
+          if command -v create-dmg &>/dev/null; then
+            create-dmg \
+              --volname "BackupSync Pro" \
+              --window-pos 200 120 \
+              --window-size 600 300 \
+              --icon-size 100 \
+              --app-drop-link 450 150 \
+              "dist/BackupSyncPro.dmg" \
+              "dist/BackupSyncPro.app"
+            echo "BINARY_PATH=dist/BackupSyncPro.dmg" >> "$GITHUB_ENV"
+          else
+            # Fallback: zip the .app bundle
+            cd dist && zip -r BackupSyncPro-macOS.zip BackupSyncPro.app
+            echo "BINARY_PATH=dist/BackupSyncPro-macOS.zip" >> "$GITHUB_ENV"
+          fi
+
+      - name: Set binary path env (non-macOS)
+        if: runner.os != 'macOS'
+        shell: bash
+        run: echo "BINARY_PATH=${{ matrix.binary_path }}" >> "$GITHUB_ENV"
+
+      # 7. Upload build artifact for the release step
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ env.BINARY_PATH }}
+          retention-days: 7
+
+  # ── Release ─────────────────────────────────────────────────────────────────
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    # Only run when all three builds succeeded
+    if: success()
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Download all three artifacts into release-assets/
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      # Flatten directory structure for clean release assets
+      - name: Flatten artifact directories
+        run: |
+          mkdir -p flat-assets
+          find release-assets -type f | while read f; do
+            cp "$f" flat-assets/
+          done
+          ls -lh flat-assets/
+
+      # Create a release and attach all binaries
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: "BackupSync Pro ${{ github.ref_name }}"
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-beta') || contains(github.ref_name, '-rc') }}
+          generate_release_notes: true
+          files: flat-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

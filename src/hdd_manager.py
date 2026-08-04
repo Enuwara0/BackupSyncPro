@@ -1,0 +1,322 @@
+"""
+hdd_manager.py — Detects and verifies the correct portable HDD.
+
+Strategy: The HDD is identified by a hidden file `.backup_identity.json`
+placed at its root during first-time setup. This file contains a UUID
+that is also stored in config.json. On every run, the app checks that:
+  1. The UUID on the HDD matches the one in config.
+  2. The destination subfolder exists (or can be created).
+
+This is OS-agnostic — works on Mac, Linux, Windows.
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import subprocess
+import uuid
+from typing import Dict, List, Optional, Tuple
+
+
+IDENTITY_FILENAME = ".backup_identity.json"
+SYSTEM = platform.system()
+
+
+def _get_candidate_roots() -> List[str]:
+    """Return all currently mounted removable-drive root paths."""
+    roots = []
+
+    if SYSTEM == "Darwin":  # macOS
+        volumes = "/Volumes"
+        try:
+            for vol in os.listdir(volumes):
+                path = os.path.join(volumes, vol)
+                if os.path.isdir(path) and vol not in ("Macintosh HD",):
+                    roots.append(path)
+        except PermissionError:
+            pass
+
+    elif SYSTEM == "Linux":
+        # Common mount points for removable media
+        for base in ("/media", "/mnt"):
+            if not os.path.isdir(base):
+                continue
+            try:
+                for user_or_dev in os.listdir(base):
+                    sub = os.path.join(base, user_or_dev)
+                    if os.path.isdir(sub):
+                        # Could be /media/<user>/<disk> or /mnt/<disk>
+                        inner = os.listdir(sub)
+                        if inner:
+                            for disk in inner:
+                                roots.append(os.path.join(sub, disk))
+                        else:
+                            roots.append(sub)
+            except PermissionError:
+                pass
+
+    else:  # Windows
+        import string
+        import ctypes
+        # GetDriveType constants: 2 = DRIVE_REMOVABLE, 3 = DRIVE_FIXED
+        DRIVE_REMOVABLE = 2
+        DRIVE_CDROM = 5
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+        for letter in string.ascii_uppercase:
+            if bitmask & 1:
+                drive = f"{letter}:\\"
+                # Only include removable drives (skip C: and fixed drives)
+                drive_type = ctypes.windll.kernel32.GetDriveTypeW(drive)
+                if drive_type == DRIVE_REMOVABLE:
+                    roots.append(drive)
+            bitmask >>= 1
+
+    return roots
+
+
+def get_native_uuid(root_path: str) -> Optional[str]:
+    """
+    Get the hardware/native Volume UUID or Serial Number of a drive.
+    This requires zero write access to the drive.
+    """
+    try:
+        if SYSTEM == "Darwin":
+            import plistlib
+            result = subprocess.run(["diskutil", "info", "-plist", root_path], capture_output=True, text=True)
+            if result.returncode == 0:
+                try:
+                    plist = plistlib.loads(result.stdout.encode('utf-8'))
+                    return plist.get("VolumeUUID") or plist.get("DeviceIdentifier")
+                except Exception:
+                    pass
+        elif SYSTEM == "Windows":
+            # root_path is e.g. "D:\" -> drive_letter "D:"
+            drive_letter = root_path[:2]
+            result = subprocess.run(["wmic", "logicaldisk", "where", f'name="{drive_letter}"', "get", "VolumeSerialNumber"], capture_output=True, text=True)
+            if result.returncode == 0:
+                lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+                if len(lines) > 1:
+                    return lines[1]
+        elif SYSTEM == "Linux":
+            dev_node = get_device_node(root_path)
+            if dev_node:
+                result = subprocess.run(["lsblk", "-no", "UUID", dev_node], capture_output=True, text=True)
+                if result.returncode == 0 and result.stdout.strip():
+                    return result.stdout.strip()
+    except Exception:
+        pass
+    return None
+
+
+def get_all_connected_hdds() -> List[Tuple[str, str]]:
+    """
+    Scan all removable drives. Return a list of (root_path, native_uuid).
+    """
+    connected = []
+    for root in _get_candidate_roots():
+        uid = get_native_uuid(root)
+        if uid:
+            connected.append((root, uid))
+    return connected
+
+
+def initialise_hdd(root_path: str, label: str) -> Optional[Dict]:
+    """
+    Return the identity dict containing the drive's Native UUID.
+    (No files are written to the HDD anymore, fixing Read-Only NTFS issues)
+    """
+    uid = get_native_uuid(root_path)
+    if not uid:
+        return None
+        
+    return {
+        "id": uid,
+        "label": label,
+    }
+
+
+def find_device_by_uuid(target_uuid: str) -> Optional[str]:
+    """
+    Scan the system for a physically connected but unmounted drive with the given UUID.
+    Returns the device node (e.g. /dev/disk4s1) if found, else None.
+    """
+    try:
+        if SYSTEM == "Darwin":
+            import plistlib
+            result = subprocess.run(["diskutil", "list", "-plist"], capture_output=True, timeout=10)
+            if result.returncode == 0:
+                data = plistlib.loads(result.stdout)
+                for disk in data.get("AllDisksAndPartitions", []):
+                    for part in disk.get("Partitions", []):
+                        if part.get("VolumeUUID") == target_uuid:
+                            dev = part.get("DeviceIdentifier")
+                            if dev: return f"/dev/{dev}"
+        elif SYSTEM == "Linux":
+            import json
+            result = subprocess.run(["lsblk", "-o", "NAME,UUID", "-J"], capture_output=True, timeout=10)
+            if result.returncode == 0:
+                data = json.loads(result.stdout)
+                for bd in data.get("blockdevices", []):
+                    for part in bd.get("children", []):
+                        if part.get("uuid") == target_uuid:
+                            return f"/dev/{part.get('name')}"
+    except Exception as e:
+        print(f"Error finding device by UUID: {e}")
+    return None
+
+# ══════════════════════════════════════════════════════════════
+#  HDD Eject & Mount
+# ══════════════════════════════════════════════════════════════
+
+def get_device_node(root_path: str) -> Optional[str]:
+    """
+    Return the underlying block device for a mounted volume.
+    e.g. '/Volumes/MyDrive' → '/dev/disk4s1'  (macOS)
+         '/media/user/drive' → '/dev/sdb1'     (Linux)
+    Returns None if it cannot be determined.
+    """
+    try:
+        if SYSTEM == "Darwin":
+            result = subprocess.run(
+                ["diskutil", "info", "-plist", root_path],
+                capture_output=True, text=True, timeout=10
+            )
+            if result.returncode == 0:
+                # Parse plist to get DeviceNode
+                import plistlib
+                info = plistlib.loads(result.stdout.encode())
+                return info.get("DeviceNode")
+
+        elif SYSTEM == "Linux":
+            result = subprocess.run(
+                ["findmnt", "-n", "-o", "SOURCE", root_path],
+                capture_output=True, text=True, timeout=10
+            )
+            device = result.stdout.strip()
+            return device or None
+
+        else:  # Windows — drive letter is the "device"
+            return root_path.rstrip("\\/")
+
+    except Exception:
+        return None
+
+
+def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
+    """
+    Safely unmount the HDD at `root_path`.
+    Returns (success: bool, message: str, device_node: Optional[str]).
+    device_node is needed to remount later.
+
+    - macOS  : diskutil unmount <volume>  (soft unmount — remountable)
+    - Linux  : udisksctl unmount (no power-off so we can remount)
+    - Windows: PowerShell Eject verb
+    """
+    device = get_device_node(root_path)
+
+    try:
+        if SYSTEM == "Darwin":
+            result = subprocess.run(
+                ["diskutil", "unmount", root_path],
+                capture_output=True, text=True, timeout=15
+            )
+            if result.returncode == 0:
+                return True, "HDD unmounted. Safe to unplug, or click Mount to reconnect.", device
+            else:
+                return False, result.stderr.strip() or "diskutil unmount failed.", None
+
+        elif SYSTEM == "Linux":
+            if not device:
+                return False, "Could not find device for mount point.", None
+            result = subprocess.run(
+                ["udisksctl", "unmount", "-b", device],
+                capture_output=True, text=True, timeout=15
+            )
+            if result.returncode == 0:
+                return True, "HDD unmounted. Safe to unplug, or click Mount to reconnect.", device
+            else:
+                return False, result.stderr.strip() or "udisksctl unmount failed.", None
+
+        else:  # Windows
+            drive_letter = root_path.rstrip("\\/")
+            ps_script = (
+                f"$shell = New-Object -ComObject Shell.Application; "
+                f"$folder = $shell.Namespace(17).ParseName('{drive_letter}'); "
+                f"if ($folder) {{ $folder.InvokeVerb('Eject') }}"
+            )
+            subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
+                capture_output=True, text=True, timeout=15
+            )
+            return True, "Eject signal sent. To reconnect, replug the drive and click Scan.", drive_letter
+
+    except subprocess.TimeoutExpired:
+        return False, "Unmount timed out. Try ejecting manually.", None
+    except Exception as exc:
+        return False, f"Unmount failed: {exc}", None
+
+
+def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
+    """
+    Remount a previously unmounted HDD by its device node.
+    Returns (success: bool, message: str, mount_path: Optional[str]).
+    mount_path is the new filesystem path where the drive is mounted.
+
+    - macOS  : diskutil mount <device_node>  (e.g. /dev/disk4s1)
+    - Linux  : udisksctl mount -b <device>
+    - Windows: Drive reconnects automatically after replug; show guidance.
+    """
+    try:
+        if SYSTEM == "Darwin":
+            result = subprocess.run(
+                ["diskutil", "mount", device_node],
+                capture_output=True, text=True, timeout=15
+            )
+            if result.returncode == 0:
+                # Parse mount point from output like:
+                # "Volume MyDrive on disk4s1 mounted"
+                # or use diskutil info to get the mount point
+                mount_path = None
+                out = result.stdout.strip()
+                # Try to parse "Volume X on Y mounted at Z"
+                if " mounted" in out:
+                    # Fallback: query diskutil for the new mount point
+                    info_result = subprocess.run(
+                        ["diskutil", "info", "-plist", device_node],
+                        capture_output=True, text=True, timeout=10
+                    )
+                    if info_result.returncode == 0:
+                        import plistlib
+                        info = plistlib.loads(info_result.stdout.encode())
+                        mount_path = info.get("MountPoint") or None
+                return True, f"HDD mounted at {mount_path or 'unknown path'}.", mount_path
+            else:
+                err = result.stderr.strip() or result.stdout.strip() or "diskutil mount failed."
+                return False, err, None
+
+        elif SYSTEM == "Linux":
+            result = subprocess.run(
+                ["udisksctl", "mount", "-b", device_node],
+                capture_output=True, text=True, timeout=15
+            )
+            if result.returncode == 0:
+                # udisksctl output: "Mounted /dev/sdb1 at /media/user/drive"
+                mount_path = None
+                out = result.stdout.strip()
+                if " at " in out:
+                    mount_path = out.split(" at ")[-1].strip().rstrip(".")
+                return True, f"HDD mounted at {mount_path or 'unknown path'}.", mount_path
+            else:
+                err = result.stderr.strip() or "udisksctl mount failed."
+                return False, err, None
+
+        else:  # Windows
+            return False, "On Windows, replug the drive and click 'Scan HDD' to reconnect.", None
+
+    except subprocess.TimeoutExpired:
+        return False, "Mount timed out. Try replugging the drive.", None
+    except Exception as exc:
+        return False, f"Mount failed: {exc}", None
+
+

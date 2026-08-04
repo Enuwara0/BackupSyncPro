@@ -1,0 +1,82 @@
+{
+  "active_hdd_id": "BE238794-00EE-44B6-BC24-5F80639208DC",
+  "hdds": {
+    "1C1E793E-33FD-3BAE-8F05-1FF362DB2787": {
+      "hdd_label": "128ssd",
+      "include_paths": [
+        "/Users/emith/Documents/Dev/ideaforworkspace/mac"
+      ],
+      "dest_subfolder": "Backup_Workspace",
+      "exclude_dirs": [
+        "00_Scratchpad",
+        "node_modules",
+        ".git",
+        ".pio",
+        "build",
+        "dist",
+        "__pycache__"
+      ],
+      "schedule_type": "none",
+      "schedule_hour": 2,
+      "schedule_minute": 0,
+      "schedule_weekday": 0,
+      "ask_before_backup": true,
+      "auto_eject_after_backup": false,
+      "auto_eject_delay_minutes": 2,
+      "auto_eject_headless": true,
+      "last_backup_time": "2026-08-03T22:13:30.473164",
+      "last_backup_files": 0,
+      "last_backup_duration": "1s",
+      "idle_auto_eject": true,
+      "idle_timeout_minutes": 5,
+      "enable_backup": true,
+      "enable_eject_mount": true
+    },
+    "BE238794-00EE-44B6-BC24-5F80639208DC": {
+      "hdd_label": "500",
+      "include_paths": [
+        "/Users/emith/Documents/Dev/ideaforworkspace/mac"
+      ],
+      "dest_subfolder": "Backup_Workspace",
+      "exclude_dirs": [
+        "00_Scratchpad",
+        "node_modules",
+        ".git",
+        ".pio",
+        "build",
+        "dist",
+        "__pycache__"
+      ],
+      "schedule_type": "none",
+      "schedule_hour": 2,
+      "schedule_minute": 0,
+      "schedule_weekday": 0,
+      "ask_before_backup": true,
+      "auto_eject_after_backup": true,
+      "auto_eject_delay_minutes": 2,
+      "auto_eject_headless": true,
+      "last_backup_time": "",
+      "last_backup_files": 0,
+      "enable_backup": false,
+      "enable_eject_mount": true
+    }
+  },
+  "hdd_label": "128",
+  "include_paths": [
+    "/Users/emith/Documents/Dev/ideaforworkspace"
+  ],
+  "dest_subfolder": "",
+  "exclude_dirs": [
+    "buid",
+    "dist"
+  ],
+  "schedule_type": "none",
+  "schedule_hour": 2,
+  "schedule_minute": 0,
+  "schedule_weekday": 0,
+  "ask_before_backup": true,
+  "auto_eject_after_backup": true,
+  "auto_eject_delay_minutes": 1,
+  "auto_eject_headless": true,
+  "last_backup_time": "2026-08-03T20:19:17.282748"
+}
