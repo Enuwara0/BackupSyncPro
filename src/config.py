@@ -64,6 +64,7 @@ def _default_hdd_profile():
 
 DEFAULT_CONFIG = {
     "active_hdd_id": "default",
+    "theme": "dark",
     "hdds": {},
 }
 

@@ -136,34 +136,50 @@ def initialise_hdd(root_path: str, label: str) -> Optional[Dict]:
     }
 
 
+_device_cache = {}
+_device_cache_time = 0
+
 def find_device_by_uuid(target_uuid: str) -> Optional[str]:
     """
     Scan the system for a physically connected but unmounted drive with the given UUID.
     Returns the device node (e.g. /dev/disk4s1) if found, else None.
+    Uses a 5-second cache to avoid hanging the UI on multiple calls.
     """
-    try:
-        if SYSTEM == "Darwin":
-            import plistlib
-            result = subprocess.run(["diskutil", "list", "-plist"], capture_output=True, timeout=10)
-            if result.returncode == 0:
-                data = plistlib.loads(result.stdout)
-                for disk in data.get("AllDisksAndPartitions", []):
-                    for part in disk.get("Partitions", []):
-                        if part.get("VolumeUUID") == target_uuid:
+    global _device_cache, _device_cache_time
+    import time
+    
+    current_time = time.time()
+    if current_time - _device_cache_time > 5:
+        _device_cache = {}
+        try:
+            if SYSTEM == "Darwin":
+                import plistlib
+                result = subprocess.run(["diskutil", "list", "-plist"], capture_output=True, timeout=10)
+                if result.returncode == 0:
+                    data = plistlib.loads(result.stdout)
+                    for disk in data.get("AllDisksAndPartitions", []):
+                        for part in disk.get("Partitions", []):
+                            vol_uuid = part.get("VolumeUUID")
                             dev = part.get("DeviceIdentifier")
-                            if dev: return f"/dev/{dev}"
-        elif SYSTEM == "Linux":
-            import json
-            result = subprocess.run(["lsblk", "-o", "NAME,UUID", "-J"], capture_output=True, timeout=10)
-            if result.returncode == 0:
-                data = json.loads(result.stdout)
-                for bd in data.get("blockdevices", []):
-                    for part in bd.get("children", []):
-                        if part.get("uuid") == target_uuid:
-                            return f"/dev/{part.get('name')}"
-    except Exception as e:
-        print(f"Error finding device by UUID: {e}")
-    return None
+                            if vol_uuid and dev:
+                                _device_cache[vol_uuid] = f"/dev/{dev}"
+            elif SYSTEM == "Linux":
+                import json
+                result = subprocess.run(["lsblk", "-o", "NAME,UUID", "-J"], capture_output=True, timeout=10)
+                if result.returncode == 0:
+                    data = json.loads(result.stdout)
+                    for bd in data.get("blockdevices", []):
+                        for part in bd.get("children", []):
+                            vol_uuid = part.get("uuid")
+                            name = part.get("name")
+                            if vol_uuid and name:
+                                _device_cache[vol_uuid] = f"/dev/{name}"
+        except Exception as e:
+            print(f"Error finding device by UUID: {e}")
+        
+        _device_cache_time = current_time
+
+    return _device_cache.get(target_uuid)
 
 # ══════════════════════════════════════════════════════════════
 #  HDD Eject & Mount
@@ -320,3 +336,76 @@ def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
         return False, f"Mount failed: {exc}", None
 
 
+# ══════════════════════════════════════════════════════════════
+#  Filesystem / Partition Type Detection
+# ══════════════════════════════════════════════════════════════
+
+def get_filesystem_type(root_path: str) -> str:
+    """
+    Return the filesystem type (e.g. "NTFS", "exFAT", "APFS", "ext4") of the
+    volume mounted at `root_path`.
+
+    Strategy (cross-platform, no third-party deps required):
+      - macOS  : `diskutil info -plist <path>`  → FilesystemType key
+      - Linux  : `findmnt -no FSTYPE <path>`
+      - Windows: `wmic logicaldisk where name="<drive>:" get FileSystem`
+      - Fallback: psutil.disk_partitions() scan (if psutil is installed)
+
+    Returns "Unknown" if detection fails.
+    """
+    try:
+        if SYSTEM == "Darwin":
+            import plistlib
+            result = subprocess.run(
+                ["diskutil", "info", "-plist", root_path],
+                capture_output=True, text=True, timeout=10,
+            )
+            if result.returncode == 0:
+                info = plistlib.loads(result.stdout.encode("utf-8"))
+                fs = (
+                    info.get("FilesystemType")           # e.g. "apfs", "exfat"
+                    or info.get("FileSystemPersonality")  # fallback key
+                    or info.get("Content")                # e.g. "Apple_APFS"
+                )
+                if fs:
+                    return fs.upper()
+
+        elif SYSTEM == "Linux":
+            result = subprocess.run(
+                ["findmnt", "-no", "FSTYPE", root_path],
+                capture_output=True, text=True, timeout=10,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return result.stdout.strip().upper()
+
+        else:  # Windows
+            drive_letter = root_path.rstrip("\\/")[:2]  # e.g. "D:"
+            result = subprocess.run(
+                [
+                    "wmic", "logicaldisk",
+                    "where", f'name="{drive_letter}"',
+                    "get", "FileSystem",
+                ],
+                capture_output=True, text=True, timeout=10,
+            )
+            if result.returncode == 0:
+                lines = [l.strip() for l in result.stdout.splitlines() if l.strip()]
+                # lines[0] == "FileSystem", lines[1] == "NTFS" / "FAT32" / etc.
+                if len(lines) > 1:
+                    return lines[1].upper()
+
+    except Exception:
+        pass
+
+    # ── Universal fallback: psutil (optional, but usually installed) ──────────
+    try:
+        import psutil
+        for part in psutil.disk_partitions(all=True):
+            if os.path.normcase(os.path.normpath(part.mountpoint)) == \
+               os.path.normcase(os.path.normpath(root_path)):
+                if part.fstype:
+                    return part.fstype.upper()
+    except Exception:
+        pass
+
+    return "Unknown"

@@ -14,13 +14,15 @@ import datetime
 import os
 import sys
 
-from PyQt6.QtCore import Qt, QTime, QTimer, QRect, QSize, QPoint
+import qtawesome as qta
+
+from PyQt6.QtCore import Qt, QTime, QTimer, QRect, QSize, QPoint, QPropertyAnimation, QEasingCurve
 from PyQt6.QtGui  import QColor, QFont, QPalette, QPainter
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QInputDialog,
     QHBoxLayout, QLabel, QLayout, QLayoutItem, QLineEdit, QListWidget, QMainWindow,
     QMessageBox, QProgressBar, QPushButton, QScrollArea, QSpinBox, QTextEdit,
-    QSizePolicy, QTabWidget, QTimeEdit, QVBoxLayout, QWidget, QStackedWidget,
+    QSizePolicy, QTabWidget, QTimeEdit, QVBoxLayout, QGridLayout, QWidget, QStackedWidget,
 )
 from typing import Optional
 
@@ -31,226 +33,7 @@ from src.backup_engine import BackupWorker
 from src.tray_icon import TrayIcon
 
 
-# ══════════════════════════════════════════════════════════════
-#  Dark palette
-# ══════════════════════════════════════════════════════════════
-
-BG      = "#121212"    # Matte black
-SURFACE = "#1e1e1e"    # Dark grey surface
-BORDER  = "#2a2a2a"
-ACCENT  = "#00e5ff"    # Vibrant purple / Electric blue
-TEXT    = "#f3f4f6"
-SUBTEXT = "#9ca3af"
-SUCCESS = "#34d399"
-DANGER  = "#f87171"
-WARNING = "#fbbf24"
-
-STYLESHEET = f"""
-QMainWindow, QDialog {{
-    background: {BG};
-}}
-QWidget {{
-    font-family: 'Segoe UI', 'Ubuntu', Arial, sans-serif;
-}}
-QMainWindow {{   font-size: 13px;
-    color: {TEXT};
-    background: {BG};
-}}
-QLabel {{
-    background: transparent; 
-}}
-QTabWidget::pane {{
-    border: 1px solid {BORDER};
-    border-radius: 8px;
-    background: {SURFACE};
-}}
-QTabBar::tab {{
-    background: {BG};
-    color: {SUBTEXT};
-    padding: 8px 20px;
-    border-bottom: 2px solid transparent;
-    margin-right: 2px;
-}}
-QTabBar::tab:selected {{
-    color: {TEXT};
-    border-bottom: 2px solid {ACCENT};
-}}
-QTabBar::tab:hover {{
-    color: {TEXT};
-}}
-QPushButton {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 8px;
-    padding: 7px 18px;
-    color: {TEXT};
-}}
-QPushButton:hover {{
-    background: #383850;
-}}
-QPushButton:disabled {{
-    color: #8992a5;
-    background: #232334;
-}}
-QPushButton#primary {{
-    background: {ACCENT};
-    border: none;
-    color: #121212;
-    font-weight: bold;
-}}
-QPushButton#primary:hover {{ background: #00b8cc; }}
-QPushButton#primary:disabled {{ background: {BORDER}; color: {SUBTEXT}; }}
-QPushButton#chip {{
-    background: {BORDER};
-    border: none;
-    border-radius: 12px;
-    padding: 5px 14px;
-    font-size: 12px;
-    color: {TEXT};
-}}
-QPushButton#chip:hover {{ background: {DANGER}; color: #1e1e2e; }}
-QProgressBar {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    height: 14px;
-    text-align: center;
-}}
-QProgressBar::chunk {{ background: {ACCENT}; border-radius: 6px; }}
-QTextEdit {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    padding: 6px;
-    color: {TEXT};
-}}
-QPlainTextEdit {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    padding: 6px;
-    color: {TEXT};
-}}
-QLineEdit {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    padding: 6px 10px;
-    color: {TEXT};
-}}
-QLineEdit:focus {{ border-color: {ACCENT}; }}
-QComboBox {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    padding: 6px 10px;
-    color: {TEXT};
-}}
-QComboBox::drop-down {{ border: none; }}
-QComboBox QAbstractItemView {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    color: {TEXT};
-    selection-background-color: {ACCENT};
-}}
-QTimeEdit {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    padding: 6px 10px;
-    color: {TEXT};
-}}
-QTimeEdit:focus {{ border-color: {ACCENT}; }}
-QSpinBox {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 6px;
-    padding: 5px 8px;
-    color: {TEXT};
-}}
-QSpinBox:focus {{ border-color: {ACCENT}; }}
-QSpinBox::up-button, QSpinBox::down-button {{
-    background: {BORDER};
-    border: none;
-    border-radius: 3px;
-    width: 16px;
-}}
-QSpinBox::up-button:hover, QSpinBox::down-button:hover {{
-    background: {ACCENT};
-}}
-QCheckBox {{
-    spacing: 8px;
-}}
-QCheckBox::indicator {{
-    width: 16px; height: 16px;
-    border-radius: 4px;
-    border: 1px solid {BORDER};
-    background: {SURFACE};
-}}
-QCheckBox::indicator:checked {{
-    background: {ACCENT};
-    border-color: {ACCENT};
-    image: url(none);
-}}
-#card {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 12px;
-    padding: 16px;
-}}
-#sectionLabel {{
-    color: {SUBTEXT};
-    font-size: 11px;
-    font-weight: bold;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-}}
-#chipArea {{
-    background: {SURFACE};
-    border: 1px solid {BORDER};
-    border-radius: 8px;
-    padding: 8px;
-    min-height: 60px;
-}}
-
-/* Modern Scrollbars */
-QScrollBar:vertical {{
-    border: none;
-    background: transparent;
-    width: 10px;
-    margin: 0px 0px 0px 0px;
-}}
-QScrollBar::handle:vertical {{
-    background: #4b5563;
-    min-height: 20px;
-    border-radius: 5px;
-}}
-QScrollBar::handle:vertical:hover {{
-    background: #6b7280;
-}}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
-    border: none;
-    background: none;
-}}
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
-    background: none;
-}}
-"""
-
-
-def apply_dark_palette(app: QApplication):
-    palette = QPalette()
-    palette.setColor(QPalette.ColorRole.Window,          QColor(BG))
-    palette.setColor(QPalette.ColorRole.WindowText,      QColor(TEXT))
-    palette.setColor(QPalette.ColorRole.Base,            QColor(SURFACE))
-    palette.setColor(QPalette.ColorRole.AlternateBase,   QColor(BORDER))
-    palette.setColor(QPalette.ColorRole.Text,            QColor(TEXT))
-    palette.setColor(QPalette.ColorRole.Button,          QColor(SURFACE))
-    palette.setColor(QPalette.ColorRole.ButtonText,      QColor(TEXT))
-    palette.setColor(QPalette.ColorRole.Highlight,       QColor(ACCENT))
-    palette.setColor(QPalette.ColorRole.HighlightedText, QColor(BG))
-    app.setPalette(palette)
-    app.setStyleSheet(STYLESHEET)
+from src.theme import ThemeManager
 
 
 # ══════════════════════════════════════════════════════════════
@@ -263,9 +46,14 @@ class ToggleSwitch(QCheckBox):
     def __init__(self, text="", parent=None):
         super().__init__(text, parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._bg_color = QColor(BORDER)
+        cfg = config.load()
+        theme_name = cfg.get("theme", "dark")
+        c = ThemeManager.THEMES.get(theme_name, ThemeManager.THEMES["dark"])
+        
+        self._bg_color = QColor(c["BORDER"])
         self._circle_color = QColor("#cdd6f4")
-        self._active_color = QColor(ACCENT)
+        self._active_color = QColor(c["ACCENT"])
+        self._text_color = QColor(c["TEXT"])
 
     def sizeHint(self):
         s = super().sizeHint()
@@ -287,7 +75,7 @@ class ToggleSwitch(QCheckBox):
         p.drawEllipse(circle_rect)
         
         # Draw text
-        p.setPen(QColor(TEXT))
+        p.setPen(self._text_color)
         p.setFont(self.font())
         text_rect = QRect(48, 0, self.width() - 48, self.height())
         p.drawText(text_rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, self.text())
@@ -417,12 +205,11 @@ class ConfirmationDialog(QDialog):
 
         lbl = QLabel(f"The following {len(changed_files)} files will be copied, updated, or overwritten.\nDo you want to proceed?")
         lbl.setWordWrap(True)
-        lbl.setStyleSheet(f"color: {TEXT}; font-size: 13px; font-weight: bold;")
+        lbl.setObjectName("titleLabel")
         lay.addWidget(lbl)
 
         self.list_widget = QListWidget()
         self.list_widget.addItems(changed_files)
-        self.list_widget.setStyleSheet(f"background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 6px; color: {TEXT}; padding: 4px;")
         lay.addWidget(self.list_widget)
 
         btn_box = QHBoxLayout()
@@ -464,7 +251,6 @@ class SettingsDialog(QDialog):
         sidebar = QFrame()
         sidebar.setObjectName("sidebar")
         sidebar.setFixedWidth(180)
-        sidebar.setStyleSheet(f"#sidebar {{ background-color: {BG}; border-right: 1px solid {BORDER}; }}")
         
         side_lay = QVBoxLayout(sidebar)
         side_lay.setContentsMargins(0, 16, 0, 16)
@@ -472,7 +258,6 @@ class SettingsDialog(QDialog):
         
         self.nav_buttons = []
         self.stack = QStackedWidget()
-        self.stack.setStyleSheet(f"QStackedWidget {{ background-color: {SURFACE}; }}")
         
         pages = [
             ("📁 Backup", self._build_backup_page()),
@@ -487,29 +272,7 @@ class SettingsDialog(QDialog):
             # Create Sidebar Button
             btn = QPushButton(title)
             btn.setCheckable(True)
-            btn.setStyleSheet(f"""
-                QPushButton {{
-                    text-align: left;
-                    padding: 10px 16px;
-                    background: transparent;
-                    border: none;
-                    border-left: 3px solid transparent;
-                    color: {SUBTEXT};
-                    font-size: 13px;
-                    border-radius: 0px;
-                }}
-                QPushButton:hover {{
-                    background: #1e2a2a;
-                    color: {TEXT};
-                    border-left: 3px solid rgba(0, 229, 255, 0.35);
-                }}
-                QPushButton:checked {{
-                    color: {ACCENT};
-                    font-weight: bold;
-                    background: rgba(0, 229, 255, 0.08);
-                    border-left: 3px solid {ACCENT};
-                }}
-            """)
+            btn.setObjectName("sidebarNav")
             btn.clicked.connect(lambda checked, i=idx: self._switch_page(i))
             self.nav_buttons.append(btn)
             side_lay.addWidget(btn)
@@ -519,12 +282,7 @@ class SettingsDialog(QDialog):
             scroll.setWidgetResizable(True)
             scroll.setFrameShape(QFrame.Shape.NoFrame)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            scroll.setStyleSheet(f"""
-                QScrollArea {{ background-color: {SURFACE}; border: none; }}
-                QScrollArea > QWidget > QWidget {{ background-color: {SURFACE}; }}
-            """)
             widget.setObjectName("scrollContent")
-            widget.setStyleSheet(f"QWidget#scrollContent {{ background-color: {SURFACE}; }}")
             scroll.setWidget(widget)
             self.stack.addWidget(scroll)
 
@@ -533,7 +291,6 @@ class SettingsDialog(QDialog):
         
         # ── Right Content Area ──
         right_frame = QFrame()
-        right_frame.setStyleSheet(f"background-color: {SURFACE};")
         right_lay = QVBoxLayout(right_frame)
         right_lay.setContentsMargins(0, 0, 0, 0)
         right_lay.setSpacing(0)
@@ -542,7 +299,6 @@ class SettingsDialog(QDialog):
         
         # Footer Action Bar
         footer = QFrame()
-        footer.setStyleSheet(f"QFrame {{ background-color: {BG}; border-top: 1px solid {BORDER}; }}")
         footer.setFixedHeight(60)
         foot_lay = QHBoxLayout(footer)
         foot_lay.setContentsMargins(24, 0, 24, 0)
@@ -551,23 +307,7 @@ class SettingsDialog(QDialog):
         cancel_btn.clicked.connect(self.reject)
         
         save_btn = QPushButton("Save Settings")
-        save_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {ACCENT};
-                color: #0a0a0a;
-                font-weight: bold;
-                font-size: 13px;
-                border: none;
-                border-radius: 8px;
-                padding: 8px 20px;
-            }}
-            QPushButton:hover {{
-                background-color: #33ecff;
-            }}
-            QPushButton:pressed {{
-                background-color: #00b8cc;
-            }}
-        """)
+        save_btn.setObjectName("primary")
         save_btn.clicked.connect(self._save)
         
         foot_lay.addStretch()
@@ -700,7 +440,7 @@ class SettingsDialog(QDialog):
         lay.addLayout(day_row)
 
         self.schedule_info = QLabel("")
-        self.schedule_info.setStyleSheet(f"color: {SUBTEXT}; font-size: 12px;")
+        self.schedule_info.setObjectName("subtextLabel")
         self.schedule_info.setWordWrap(True)
         lay.addWidget(self.schedule_info)
 
@@ -723,10 +463,26 @@ class SettingsDialog(QDialog):
             "When enabled, the app will run a silent backup automatically "
             "each time you log in (no window will open unless an error occurs)."
         )
-        info.setStyleSheet(f"color: {SUBTEXT}; font-size: 12px;")
+        info.setObjectName("subtextLabel")
         info.setWordWrap(True)
         info.setMinimumHeight(35)
         lay.addWidget(info)
+
+        lay.addSpacing(16)
+        lay.addWidget(self._section("Appearance"))
+        
+        theme_row = QHBoxLayout()
+        theme_lbl = QLabel("Theme Selection:")
+        theme_lbl.setObjectName("titleLabel")
+        self.theme_combo = QComboBox()
+        self.theme_combo.addItems(["Dark", "Light"])
+        self.theme_combo.setCurrentText("Light" if self.cfg.get("theme", "dark") == "light" else "Dark")
+        self.theme_combo.currentTextChanged.connect(self._on_theme_changed)
+        
+        theme_row.addWidget(theme_lbl)
+        theme_row.addWidget(self.theme_combo)
+        theme_row.addStretch()
+        lay.addLayout(theme_row)
 
         lay.addSpacing(16)
         lay.addWidget(self._section("Drive Features"))
@@ -741,6 +497,12 @@ class SettingsDialog(QDialog):
 
         lay.addStretch()
         return w
+
+    def _on_theme_changed(self, text: str):
+        theme_name = text.lower()
+        self.cfg["theme"] = theme_name
+        config.save(self.cfg)
+        ThemeManager.apply_theme(QApplication.instance(), theme_name)
 
     def _build_automations_page(self) -> QWidget:
         w = QWidget()
@@ -759,6 +521,7 @@ class SettingsDialog(QDialog):
         self.eject_check = ToggleSwitch("Automatically eject HDD after backup")
         self.eject_check.setChecked(self.active_profile.get("auto_eject_after_backup", False))
         self.eject_check.toggled.connect(self._on_eject_toggle)
+        self.eject_check.setToolTip("Safely unmounts the drive after a manual backup completes.")
         lay.addWidget(self.eject_check)
 
         # Indented container
@@ -769,7 +532,7 @@ class SettingsDialog(QDialog):
 
         delay_row = QHBoxLayout()
         self.delay_lbl = QLabel("Wait before ejecting:")
-        self.delay_lbl.setStyleSheet(f"color:{SUBTEXT}; font-size:12px;")
+        self.delay_lbl.setObjectName("subtextLabel")
         delay_row.addWidget(self.delay_lbl)
 
         self.eject_delay_spin = QSpinBox()
@@ -784,6 +547,7 @@ class SettingsDialog(QDialog):
 
         self.eject_headless_check = ToggleSwitch("Apply auto-eject when backing up in headless mode")
         self.eject_headless_check.setChecked(self.active_profile.get("auto_eject_headless", True))
+        self.eject_headless_check.setToolTip("Allows the app to auto-eject the drive after scheduled background backups finish.")
         indent_lay.addWidget(self.eject_headless_check)
         
         lay.addWidget(indent_w)
@@ -792,7 +556,7 @@ class SettingsDialog(QDialog):
             "After ejecting you can safely unplug the drive. "
             "Click 'Scan HDD' to reconnect when you plug it back in."
         )
-        eject_info.setStyleSheet(f"color: {SUBTEXT}; font-size: 11px;")
+        eject_info.setObjectName("subtextLabel")
         eject_info.setWordWrap(True)
         eject_info.setMinimumHeight(35)
         lay.addWidget(eject_info)
@@ -812,6 +576,7 @@ class SettingsDialog(QDialog):
         self.idle_eject_check = ToggleSwitch("Auto-eject HDD when system is idle")
         self.idle_eject_check.setChecked(self.active_profile.get("idle_auto_eject", False))
         self.idle_eject_check.toggled.connect(self._on_idle_toggle)
+        self.idle_eject_check.setToolTip("Ejects the drive if the system is idle, preventing unnecessary disk spin.")
         lay.addWidget(self.idle_eject_check)
 
         # Indented container
@@ -822,7 +587,7 @@ class SettingsDialog(QDialog):
 
         idle_row = QHBoxLayout()
         self.idle_lbl = QLabel("System idle timeout:")
-        self.idle_lbl.setStyleSheet(f"color:{SUBTEXT}; font-size:12px;")
+        self.idle_lbl.setObjectName("subtextLabel")
         idle_row.addWidget(self.idle_lbl)
 
         self.idle_spin = QSpinBox()
@@ -852,29 +617,12 @@ class SettingsDialog(QDialog):
         info = QLabel(
             "Resetting will remove all schedules and startup entries from your system."
         )
-        info.setStyleSheet(f"color: {SUBTEXT}; font-size: 12px;")
+        info.setObjectName("subtextLabel")
         info.setWordWrap(True)
         lay.addWidget(info)
         
         clear_btn = QPushButton("Remove All Schedules && Startup Entries")
-        clear_btn.setStyleSheet(f"""
-            QPushButton {{
-                border: 1px solid {DANGER};
-                color: {DANGER};
-                background: transparent;
-                border-radius: 8px;
-                padding: 7px 18px;
-                font-size: 13px;
-            }}
-            QPushButton:hover {{
-                background: rgba(248, 113, 113, 0.12);
-                border: 1px solid #ff9494;
-                color: #ff9494;
-            }}
-            QPushButton:pressed {{
-                background: rgba(248, 113, 113, 0.25);
-            }}
-        """)
+        clear_btn.setObjectName("danger")
         clear_btn.clicked.connect(self._clear_all)
         lay.addWidget(clear_btn)
 
@@ -989,112 +737,187 @@ class HDDCard(QFrame):
         self.root_path = root_path
         self.mw = main_window
         
-        self.setObjectName("card")
-        if is_connected:
-            self.setStyleSheet("#card { border-left: 4px solid #34d399; }")
+        # Calculate Capacity
+        import shutil
+        pct = 0
+        if is_connected and root_path:
+            try:
+                total, used, free = shutil.disk_usage(root_path)
+                pct = int((used / total) * 100) if total > 0 else 0
+            except:
+                pass
+                
+        if not is_connected:
+            self.setObjectName("card_gray")
+        elif pct < 50:
+            self.setObjectName("card_cyan")
         else:
-            self.setStyleSheet("#card { border-left: 4px solid #3f3f46; opacity: 0.6; }")
+            self.setObjectName("card_orange")
             
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 16)
+        self.setFixedWidth(290)
+
+        layout = QGridLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(6)
         
-        # Left Side: Info
-        left_col = QVBoxLayout()
+        # ── Row 0: Icon, Title, Menu ──
+        icon_lbl = QLabel("⛁")
+        icon_lbl.setFont(QFont("", 24))
+        icon_lbl.setStyleSheet("color: #7a8294;")
+        layout.addWidget(icon_lbl, 0, 0)
         
-        hdr = QHBoxLayout()
-        dot = QLabel("●")
-        dot.setFont(QFont("", 14))
-        dot.setStyleSheet(f"color: {'#34d399' if is_connected else '#f87171'};")
+        title = QLabel(profile.get("hdd_label", "Unknown HDD"))
+        title.setFont(QFont("", 13, QFont.Weight.Bold))
+        layout.addWidget(title, 0, 1)
         
-        name = QLabel(profile.get("hdd_label", "Unknown HDD"))
-        name.setFont(QFont("", 14, QFont.Weight.Bold))
+        from PyQt6.QtWidgets import QMenu, QSizePolicy, QToolButton
+        from PyQt6.QtGui import QAction, QFontMetrics
         
-        hdr.addWidget(dot)
-        hdr.addWidget(name)
-        hdr.addStretch()
-        left_col.addLayout(hdr)
+        btn_menu = QToolButton()
+        btn_menu.setIcon(qta.icon('fa5s.ellipsis-v', color='#A0A0A0', color_active='#00FFFF'))
+        btn_menu.setFixedSize(24, 24)
+        btn_menu.setToolTip("Drive Options")
+        btn_menu.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        btn_menu.setStyleSheet("""
+            QToolButton {
+                background: transparent;
+                border: none;
+            }
+            QToolButton:hover {
+                background-color: rgba(255, 255, 255, 0.1);
+                border-radius: 4px;
+            }
+            QToolButton::menu-indicator { 
+                image: none; 
+            }
+        """)
+        menu = QMenu(btn_menu)
         
-        # Stats & Paths
-        path_lbl = QLabel(root_path if is_connected else "Disconnected")
-        path_lbl.setStyleSheet("color: #9ca3af; font-size: 11px; padding-left: 20px;")
-        left_col.addWidget(path_lbl)
+        action_settings = QAction(qta.icon('fa5s.cog'), "Settings", self)
+        action_settings.triggered.connect(lambda: self.mw.open_hdd_settings(self.hdd_id))
+        menu.addAction(action_settings)
         
-        includes = profile.get("include_paths", [])
-        inc_lbl = QLabel("Includes: " + (", ".join(includes) if includes else "None"))
-        inc_lbl.setStyleSheet("color: #9ca3af; font-size: 11px; padding-left: 20px;")
-        left_col.addWidget(inc_lbl)
+        action_remove = QAction(qta.icon('fa5s.trash'), "Remove Drive", self)
+        action_remove.triggered.connect(lambda: self.mw.remove_hdd_profile(self.hdd_id))
+        menu.addAction(action_remove)
+            
+        btn_menu.setMenu(menu)
+        layout.addWidget(btn_menu, 0, 2, Qt.AlignmentFlag.AlignRight)
+        
+        # ── Row 1-3: Info ──
+        raw_path = root_path if is_connected else "Disconnected"
+        fm = QFontMetrics(QFont("", 10))
+        elided_path = fm.elidedText(raw_path, Qt.TextElideMode.ElideMiddle, 180)
+        path_lbl = QLabel(elided_path)
+        path_lbl.setObjectName("infoLabel")
+        path_lbl.setStyleSheet("font-size: 10px;")
+        layout.addWidget(path_lbl, 1, 0, 1, 3)
+        
+        fs_type = hdd_manager.get_filesystem_type(root_path) if is_connected and root_path else "—"
+        fmt_lbl = QLabel(f"Fmt: {fs_type}")
+        fmt_lbl.setStyleSheet("color: #888888; font-size: 10px;")
+        layout.addWidget(fmt_lbl, 2, 0, 1, 3)
         
         last_ts = profile.get("last_backup_time", "")
         if last_ts:
             try:
                 import datetime
                 dt = datetime.datetime.fromisoformat(last_ts)
-                fmt = dt.strftime("%Y-%m-%d %H:%M")
-                files = profile.get("last_backup_files", 0)
-                stats_str = f"({files} files)"
-                last_lbl = QLabel(f"Last Backup: {fmt} {stats_str}")
+                fmt_time = dt.strftime("%Y-%m-%d %H:%M")
+                last_lbl = QLabel(f"Last: {fmt_time}")
             except:
-                last_lbl = QLabel("Last Backup: Unknown")
+                last_lbl = QLabel("Last: Unknown")
         else:
-            last_lbl = QLabel("Last Backup: Never")
-        last_lbl.setStyleSheet("color: #6b7280; font-size: 11px; padding-left: 20px;")
-        left_col.addWidget(last_lbl)
+            last_lbl = QLabel("Last: Never")
+        last_lbl.setStyleSheet("color: #888888; font-size: 10px;")
+        layout.addWidget(last_lbl, 3, 0, 1, 3)
         
-        layout.addLayout(left_col, stretch=1)
+        # ── Row 4: Progress & Buttons ──
+        bot_layout = QHBoxLayout()
+        prog_bar = QProgressBar()
+        prog_bar.setValue(pct)
+        prog_bar.setTextVisible(False)
+        prog_bar.setFixedHeight(4)
+        pct_lbl = QLabel(f"{pct}%")
+        pct_lbl.setFont(QFont("", 10, QFont.Weight.Bold))
+        bot_layout.addWidget(prog_bar)
+        bot_layout.addWidget(pct_lbl)
         
-        # Right Side: Buttons
-        right_col = QVBoxLayout()
-        right_col.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        bot_layout.addStretch()
         
-        # Top buttons (Delete, Settings, Eject)
-        top_btn_row = QHBoxLayout()
+        btn_backup = QPushButton(qta.icon('fa5s.play', color='#121212', color_active='#000000'), "")
+        btn_backup.setObjectName("primary")
+        btn_backup.setFixedSize(24, 24)
+        btn_backup.setToolTip("Backup Now")
+        btn_backup.setEnabled(is_connected and not getattr(self.mw, "_backup_running", False))
+        btn_backup.clicked.connect(lambda: self.mw.queue_backup([self.hdd_id]))
+        bot_layout.addWidget(btn_backup)
         
-        btn_delete = QPushButton("✕")
-        btn_delete.setFixedSize(30, 28)
-        btn_delete.setToolTip("Remove HDD")
-        btn_delete.setStyleSheet("QPushButton { padding: 0px; } QPushButton:hover { background: #f87171; color: #121212; border-color: #f87171; }")
-        btn_delete.clicked.connect(lambda: self.mw.remove_hdd_profile(self.hdd_id))
-        
-        btn_settings = QPushButton("⚙︎")
-        btn_settings.setFixedSize(30, 28)
-        btn_settings.setToolTip("Settings")
-        btn_settings.setStyleSheet("QPushButton { padding: 0px; }")
-        btn_settings.clicked.connect(lambda: self.mw.open_hdd_settings(self.hdd_id))
-        
-        # Check if physically connected but unmounted
         ejected_device = hdd_manager.find_device_by_uuid(self.hdd_id) if not is_connected else None
         
         if is_connected:
-            btn_eject = QPushButton("⏏︎ Eject")
-            btn_eject.setFixedHeight(28)
+            btn_eject = QPushButton(qta.icon('fa5s.eject', color='#A0A0A0', color_active='#00FFFF'), "")
+            btn_eject.setObjectName("chip")
+            btn_eject.setFixedSize(24, 24)
+            btn_eject.setToolTip("Eject Drive")
             btn_eject.clicked.connect(lambda: self.mw.eject_hdd_by_id(self.hdd_id, self.root_path))
-        else:
-            btn_eject = QPushButton("⏷ Mount")
-            btn_eject.setFixedHeight(28)
-            btn_eject.setEnabled(bool(ejected_device))
-            if not ejected_device:
-                btn_eject.setToolTip("Cannot mount: drive is physically disconnected. Replug manually.")
-            btn_eject.clicked.connect(lambda: self.mw.mount_hdd_by_id(self.hdd_id))
-        
-        top_btn_row.addWidget(btn_delete)
-        top_btn_row.addWidget(btn_settings)
-        top_btn_row.addWidget(btn_eject)
-        right_col.addLayout(top_btn_row)
-        
-        btn_backup = QPushButton("▶ Backup")
-        btn_backup.setFixedHeight(34)
-        btn_backup.setObjectName("primary")
-        btn_backup.setEnabled(is_connected)
-        btn_backup.clicked.connect(lambda: self.mw.queue_backup([self.hdd_id]))
-        right_col.addWidget(btn_backup)
-        
-        enable_backup = profile.get("enable_backup", True)
-        enable_eject_mount = profile.get("enable_eject_mount", True)
-        
-        btn_eject.setVisible(enable_eject_mount)
-        btn_backup.setVisible(enable_backup)
-        
-        layout.addLayout(right_col)
+            bot_layout.addWidget(btn_eject)
+        elif ejected_device:
+            btn_mount = QPushButton(qta.icon('fa5s.plug', color='#A0A0A0', color_active='#00FFFF'), "")
+            btn_mount.setObjectName("chip")
+            btn_mount.setFixedSize(24, 24)
+            btn_mount.setToolTip("Mount / Connect Drive")
+            btn_mount.clicked.connect(lambda: self.mw.mount_hdd_by_id(self.hdd_id))
+            bot_layout.addWidget(btn_mount)
+            
+        layout.addLayout(bot_layout, 4, 0, 1, 3)
+
+    # ── Slots ─────────────────────────────────────────────────────────────────
+
+    def _show_partition_notice(self):
+        """Display a dark/cyan styled QMessageBox about file system compatibility."""
+        msg = QMessageBox(self)
+        msg.setWindowTitle("File System Compatibility")
+        msg.setText(
+            "For seamless cross-platform backups between Windows and macOS, "
+            "we highly recommend using the EXFAT format."
+        )
+        msg.setInformativeText(
+            "• EXFAT: Fully supported on Windows, macOS, and Linux.\n"
+            "• NTFS: Supported on Windows, but read-only on macOS.\n"
+            "• APFS/Mac OS Extended: Supported on macOS, but not natively recognized on Windows.\n\n"
+            "Note: Native drive formatting features will be introduced in V2.0."
+        )
+        msg.setIcon(QMessageBox.Icon.Information)
+        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+
+        # ── Apply dark/cyan stylesheet ──
+        msg.setStyleSheet("""
+            QMessageBox {
+                background-color: #1e1e1e;
+                color: #f3f4f6;
+                font-size: 13px;
+            }
+            QMessageBox QLabel {
+                color: #f3f4f6;
+                background: transparent;
+            }
+            QMessageBox QPushButton {
+                background-color: #121212;
+                color: #00e5ff;
+                border: 1px solid #00e5ff;
+                border-radius: 6px;
+                padding: 6px 20px;
+                font-size: 12px;
+            }
+            QMessageBox QPushButton:hover {
+                background-color: rgba(0,229,255,0.12);
+            }
+            QMessageBox QPushButton:pressed {
+                background-color: rgba(0,229,255,0.25);
+            }
+        """)
+        msg.exec()
 
 class MainWindow(QMainWindow):
     @property
@@ -1164,31 +987,41 @@ class MainWindow(QMainWindow):
         title = QLabel("BackupSync Pro")
         title.setFont(QFont("", 17, QFont.Weight.Bold))
         sub = QLabel("Smart, scheduled, cross-platform backup")
-        sub.setStyleSheet(f"color: {SUBTEXT}; font-size: 12px;")
+        sub.setObjectName("subtextLabel")
         col.addWidget(title)
         col.addWidget(sub)
         hdr.addLayout(col)
         hdr.addStretch()
+        
+        # Theme Toggle in Header
+        self.btn_theme = QPushButton()
+        self.btn_theme.setFixedSize(30, 30)
+        self.btn_theme.setObjectName("chip")
+        current_theme = self.cfg.get("theme", "dark")
+        icon_name = 'fa5s.moon' if current_theme == "light" else 'fa5s.sun'
+        icon_color = 'white' if current_theme == "light" else 'black'
+        self.btn_theme.setIcon(qta.icon(icon_name, color=icon_color))
+        self.btn_theme.clicked.connect(self._toggle_theme)
+        
+        hdr.addWidget(self.btn_theme)
 
         # Schedule badge
         self.sched_badge = QLabel("")
-        self.sched_badge.setStyleSheet(
-            f"background:{BORDER}; border-radius:10px; padding:3px 10px; font-size:11px; color:{SUBTEXT};")
         hdr.addWidget(self.sched_badge)
         root.addLayout(hdr)
 
 
         # ── Global Actions ──
         act_row = QHBoxLayout()
-        self.scan_btn = QPushButton("⟳  Scan")
+        self.scan_btn = QPushButton("⟳ Scan")
         self.scan_btn.clicked.connect(self._on_scan)
         self.scan_btn.setMinimumHeight(38)
         
-        self.init_btn = QPushButton("＋  Register New HDD")
+        self.init_btn = QPushButton("＋ Register New HDD")
         self.init_btn.clicked.connect(self._on_init_hdd)
         self.init_btn.setMinimumHeight(38)
         
-        self.backup_all_btn = QPushButton("▶  Backup All Connected")
+        self.backup_all_btn = QPushButton("▶ Backup All Connected")
         self.backup_all_btn.setObjectName("primary")
         self.backup_all_btn.clicked.connect(self._on_backup_all_connected)
         self.backup_all_btn.setMinimumHeight(38)
@@ -1202,13 +1035,11 @@ class MainWindow(QMainWindow):
         # ── HDDs Scroll Area ──
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
-        self.scroll_area.setStyleSheet("QScrollArea { border: none; background: transparent; }")
         self.scroll_content = QWidget()
-        self.scroll_content.setStyleSheet("background: transparent;")
-        self.scroll_layout = QVBoxLayout(self.scroll_content)
+        self.scroll_content.setObjectName("scrollContent")
+        self.scroll_layout = QFlowLayout(self.scroll_content)
         self.scroll_layout.setContentsMargins(0, 5, 10, 5) # Leave space for scrollbar
         self.scroll_layout.setSpacing(12)
-        self.scroll_layout.addStretch()
         self.scroll_area.setWidget(self.scroll_content)
         root.addWidget(self.scroll_area, 1)
 
@@ -1221,10 +1052,6 @@ class MainWindow(QMainWindow):
         # ── Auto-eject countdown banner (hidden until needed) ──
         self._eject_banner = QWidget()
         self._eject_banner.setObjectName("card")
-        self._eject_banner.setStyleSheet(
-            f"background: #2a1f3d; border: 1px solid {ACCENT}; "
-            f"border-radius: 10px; padding: 0px;"
-        )
         banner_lay = QHBoxLayout(self._eject_banner)
         banner_lay.setContentsMargins(14, 10, 14, 10)
         banner_lay.setSpacing(12)
@@ -1237,9 +1064,9 @@ class MainWindow(QMainWindow):
         txt_col.setSpacing(2)
         self._eject_title_lbl = QLabel("Auto-Eject Pending")
         self._eject_title_lbl.setFont(QFont("", 11, QFont.Weight.Bold))
-        self._eject_title_lbl.setStyleSheet(f"color: {ACCENT};")
+        self._eject_title_lbl.setObjectName("accentLabel")
         self._eject_time_lbl = QLabel("Ejecting in 2:00")
-        self._eject_time_lbl.setStyleSheet(f"color: {SUBTEXT}; font-size: 11px;")
+        self._eject_time_lbl.setObjectName("subtextLabel")
         txt_col.addWidget(self._eject_title_lbl)
         txt_col.addWidget(self._eject_time_lbl)
         banner_lay.addLayout(txt_col)
@@ -1253,10 +1080,22 @@ class MainWindow(QMainWindow):
         self._eject_banner.hide()
         root.addWidget(self._eject_banner)
 
-        # ── Log ──
+        # ── Toggle Logs Button ──
+        self.toggle_logs_btn = QPushButton("Toggle Logs ▼")
+        self.toggle_logs_btn.setObjectName("sidebarNav")
+        self.toggle_logs_btn.setMinimumHeight(30)
+        self.toggle_logs_btn.clicked.connect(self._toggle_logs)
+        root.addWidget(self.toggle_logs_btn)
+
+        # ── Log Container ──
+        self.log_container = QWidget()
+        self.log_container.setMaximumHeight(0) # Hidden by default
+        log_layout = QVBoxLayout(self.log_container)
+        log_layout.setContentsMargins(0, 5, 0, 0)
+
         log_hdr = QHBoxLayout()
         log_title = QLabel("Log Output")
-        log_title.setStyleSheet("font-weight: bold; color: #f3f4f6;")
+        log_title.setFont(QFont("", 13, QFont.Weight.Bold))
         log_hdr.addWidget(log_title)
         log_hdr.addStretch()
         
@@ -1265,22 +1104,54 @@ class MainWindow(QMainWindow):
         log_hdr.addWidget(self.auto_scroll_check)
         
         clear_btn = QPushButton("Clear")
+        clear_btn.setObjectName("chip")
         clear_btn.setMinimumWidth(70)
         clear_btn.clicked.connect(lambda: self.log_box.clear())
         log_hdr.addWidget(clear_btn)
-        root.addLayout(log_hdr)
+        log_layout.addLayout(log_hdr)
 
         self.log_box = QTextEdit()
         self.log_box.setReadOnly(True)
         self.log_box.setFont(QFont("Menlo, Consolas, monospace", 11))
-        self.log_box.setMinimumHeight(180)
-        self.log_box.setStyleSheet("background: #0a0a0a; border: 1px solid #1f1f1f;")
-        root.addWidget(self.log_box)
+        log_layout.addWidget(self.log_box)
+        
+        root.addWidget(self.log_container)
 
 
 
     # ─────────────────────────────────────────
+    
+    def _toggle_logs(self):
+        is_hidden = self.log_container.maximumHeight() == 0
+        self.log_anim = QPropertyAnimation(self.log_container, b"maximumHeight")
+        self.log_anim.setDuration(300)
+        self.log_anim.setEasingCurve(QEasingCurve.Type.InOutQuad)
+        
+        if is_hidden:
+            self.log_anim.setStartValue(0)
+            self.log_anim.setEndValue(250)
+            self.toggle_logs_btn.setText("Hide Logs ▲")
+        else:
+            self.log_anim.setStartValue(self.log_container.height())
+            self.log_anim.setEndValue(0)
+            self.toggle_logs_btn.setText("Toggle Logs ▼")
+            
+        self.log_anim.start()
 
+    def _toggle_theme(self):
+        current = self.cfg.get("theme", "dark")
+        new_theme = "light" if current == "dark" else "dark"
+        icon_name = 'fa5s.moon' if new_theme == "light" else 'fa5s.sun'
+        icon_color = 'white' if new_theme == "light" else 'black'
+        self.btn_theme.setIcon(qta.icon(icon_name, color=icon_color))
+        self._on_theme_changed(new_theme)
+
+    def _on_theme_changed(self, text: str):
+        theme_name = text.lower()
+        self.cfg["theme"] = theme_name
+        config.save(self.cfg)
+        ThemeManager.apply_theme(QApplication.instance(), theme_name)
+        
     def _refresh_status(self):
         connected = hdd_manager.get_all_connected_hdds()
         connected_dict = {uid: root for root, uid in connected}
@@ -1304,9 +1175,8 @@ class MainWindow(QMainWindow):
                 any_connected = True
             root_path = connected_dict.get(uid, "")
             card = HDDCard(uid, profile, is_conn, root_path, self)
-            self.scroll_layout.addWidget(card)
             
-        self.scroll_layout.addStretch()
+            self.scroll_layout.addWidget(card)
         
         is_running = getattr(self, "_backup_running", False)
         self.backup_all_btn.setEnabled(any_connected and not is_running)
@@ -1468,7 +1338,7 @@ class MainWindow(QMainWindow):
             label = "My Portable HDD"
             
         from src import config
-        from config import _default_hdd_profile
+        from src.config import _default_hdd_profile
         profile = _default_hdd_profile()
         profile["hdd_label"] = label
         
@@ -1691,7 +1561,7 @@ class MainWindow(QMainWindow):
                 identity = hdd_manager.read_hdd_identity(mount_path)
                 label = (identity or {}).get("label", self.active_profile.get("hdd_label", "HDD"))
                 self.status_label.setText(f"{label}  ✓")
-                self.status_dot.setStyleSheet(f"color:{SUCCESS}; font-size:16px;")
+                self.status_dot.setObjectName("successLabel")
                 self.hdd_path_label.setText(mount_path)
                 self.backup_btn.setEnabled(True)
                 self.eject_btn.setEnabled(True)
@@ -1723,15 +1593,16 @@ class MainWindow(QMainWindow):
             self._refresh_status()
 
     def _log(self, text: str):
+        c = ThemeManager.THEMES.get(self.cfg.get("theme", "dark"), ThemeManager.THEMES["dark"])
         # Convert simple emojis/keywords to HTML color
         if "❌" in text or "⚠️" in text or "failed" in text.lower() or "error" in text.lower():
-            html = f'<span style="color: {DANGER};">{text}</span>'
+            html = f'<span style="color: {c["DANGER"]};">{text}</span>'
         elif "✅" in text or "successfully" in text.lower():
-            html = f'<span style="color: {SUCCESS};">{text}</span>'
+            html = f'<span style="color: {c["SUCCESS"]};">{text}</span>'
         elif "⟳" in text or "⏏" in text or "＋" in text or "⏷" in text or "▶" in text or "🔍" in text:
-            html = f'<span style="color: {ACCENT};">{text}</span>'
+            html = f'<span style="color: {c["ACCENT"]};">{text}</span>'
         else:
-            html = f'<span style="color: {SUBTEXT};">{text}</span>'
+            html = f'<span style="color: {c["SUBTEXT"]};">{text}</span>'
             
         self.log_box.append(html)
         if hasattr(self, 'auto_scroll_check') and self.auto_scroll_check.isChecked():
@@ -1805,7 +1676,8 @@ def main():
     app.setApplicationName("BackupSync Pro")
     # Keep running when the main window is closed (tray stays active)
     app.setQuitOnLastWindowClosed(False)
-    apply_dark_palette(app)
+    cfg = config.load()
+    ThemeManager.apply_theme(app, cfg.get("theme", "dark"))
     window = MainWindow()
     window.show()
     sys.exit(app.exec())
