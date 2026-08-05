@@ -394,6 +394,9 @@ class MainWindow(QMainWindow):
             self._log(f"💿  Unmounting HDD at {root_path}…")
             ok, msg, device = hdd_manager.eject_hdd(root_path)
             if ok:
+                if hdd_id and hdd_id in self.cfg.get("hdds", {}):
+                    self.cfg["hdds"][hdd_id]["last_device_node"] = device
+                    config.save(self.cfg)
                 self._log(f"✅  {msg}")
                 self._tray.notify("💿 HDD Unmounted", "Safe to unplug — or click Mount to reconnect.")
             else:
@@ -406,32 +409,23 @@ class MainWindow(QMainWindow):
 
     def remount_drive(self, hdd_id: str):
         profile = self.cfg.get("hdds", {}).get(hdd_id)
-        if not profile: return
+        if not profile:
+            return
         
         device_node = profile.get("last_device_node")
         if not device_node:
-            QMessageBox.critical(self, "Remount Failed", "No device node stored for this drive.")
+            QMessageBox.critical(self, "Remount Failed", "No saved volume information for this drive. Re-plug USB.")
             return
             
-        import subprocess, platform
-        self._log(f"⏫  Attempting to remount {profile.get('hdd_label', 'HDD')} at {device_node}...")
+        self._log(f"⏫  Attempting to remount {profile.get('hdd_label', 'HDD')} ({device_node})…")
+        ok, msg, mount_path = hdd_manager.mount_hdd(device_node)
         
-        if platform.system() == "Darwin":
-            cmd = ['diskutil', 'mount', device_node]
-        elif platform.system() == "Linux":
-            cmd = ['udisksctl', 'mount', '-b', device_node]
+        if ok:
+            self._log(f"✅  Remount successful: {msg}")
+            self._tray.notify("⏫ HDD Mounted", "Drive is back online.")
         else:
-            QMessageBox.critical(self, "Remount Failed", "Software remounting is not easily supported on this OS.")
-            return
-            
-        result = subprocess.run(cmd, capture_output=True, text=True)
-        if result.returncode == 0:
-            self._log(f"✅  Remount successful: {result.stdout.strip()}")
-            self._refresh_status()
-        else:
-            err_msg = result.stderr.strip() or result.stdout.strip()
-            self._log(f"⚠️  Remount failed: {err_msg}")
-            QMessageBox.critical(self, "Mount Error", f"Command failed:\n{err_msg}")
+            self._log(f"⚠️  Remount failed: {msg}")
+            QMessageBox.critical(self, "Mount Error", msg)
             
         self._refresh_status()
 
