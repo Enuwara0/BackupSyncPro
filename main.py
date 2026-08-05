@@ -27,11 +27,13 @@ def main():
     # Fix Windows DirectWrite raster font errors by setting a modern global font
     from PyQt6.QtGui import QFont
     if sys.platform == "win32":
-        app.setFont(QFont("Segoe UI", 9))
+        font = QFont("Segoe UI", 9)
     elif sys.platform == "darwin":
-        app.setFont(QFont(".AppleSystemUIFont", 13))
-    else:
-        app.setFont(QFont("Roboto", 10))
+        font = QFont(".AppleSystemUIFont", 13)
+    else:  # Linux
+        font = QFont("Roboto", 10)
+        font.setFamilies(["Roboto", "Ubuntu", "DejaVu Sans", "sans-serif"])
+    app.setFont(font)
     
     # Keep running when the main window is closed (tray stays active)
     app.setQuitOnLastWindowClosed(False)

@@ -145,12 +145,24 @@ QMenu {{
 }}
 QMenu::item {{
     background-color: transparent;
+    color: {c['TEXT']};
     padding: 6px 24px 6px 12px;
     border-radius: 4px;
+    border: 1px solid transparent;
 }}
 QMenu::item:selected {{
     background-color: {a};
     color: {c['PRIMARY_FG']};
+    border: 1px solid {a};
+}}
+QMenu::item:disabled {{
+    color: {c['SUBTEXT']};
+    background-color: transparent;
+}}
+QMenu::separator {{
+    height: 1px;
+    background-color: {c['BORDER']};
+    margin: 4px 8px;
 }}
 
 /* ── Tabs ── */
@@ -355,14 +367,7 @@ QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: 
 QScrollArea {{ border: none; background: transparent; }}
 
 /* ── Named Containers (Cards) ── */
-/* Shared base — all card variants inherit these */
-QFrame#card_cyan, QFrame#card_orange, QFrame#card_gray {{
-    background-color: {c['SURFACE']};
-    border-radius: 8px;
-    margin: 0px;
-    min-height: 100px;
-}}
-/* Individual borders per state */
+/* Explicit background-color and border definitions per state to prevent OS transparency issues */
 QFrame#card {{
     background-color: {c['SURFACE']};
     border: 1px solid {c['BORDER']};
@@ -371,14 +376,25 @@ QFrame#card {{
     min-height: 100px;
 }}
 QFrame#card_cyan {{
+    background-color: {c['SURFACE']};
     border: 1px solid {c['ACCENT']};
+    border-radius: 8px;
+    margin: 0px;
+    min-height: 100px;
 }}
 QFrame#card_orange {{
+    background-color: {c['SURFACE']};
     border: 1px solid {c['WARNING']};
+    border-radius: 8px;
+    margin: 0px;
+    min-height: 100px;
 }}
 QFrame#card_gray {{
-    border: 1px solid {c['BTN_BORDER']};
     background-color: {c['BG']};
+    border: 1px solid {c['BTN_BORDER']};
+    border-radius: 8px;
+    margin: 0px;
+    min-height: 100px;
 }}
 QFrame#chipArea {{
     background-color: {c['SURFACE']};
