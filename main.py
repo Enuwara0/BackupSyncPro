@@ -761,10 +761,10 @@ class HDDCard(QFrame):
         layout.setSpacing(6)
         
         # ── Row 0: Icon, Title, Menu ──
-        icon_lbl = QLabel("⛁")
-        icon_lbl.setFont(QFont("", 24))
-        icon_lbl.setStyleSheet("color: #7a8294;")
-        layout.addWidget(icon_lbl, 0, 0)
+        self.icon_lbl = QLabel("⛁")
+        self.icon_lbl.setFont(QFont("", 24))
+        self.icon_lbl.setStyleSheet("color: #7a8294;")
+        layout.addWidget(self.icon_lbl, 0, 0)
         
         title = QLabel(profile.get("hdd_label", "Unknown HDD"))
         title.setFont(QFont("", 13, QFont.Weight.Bold))
@@ -814,9 +814,9 @@ class HDDCard(QFrame):
         layout.addWidget(path_lbl, 1, 0, 1, 3)
         
         fs_type = hdd_manager.get_filesystem_type(root_path) if is_connected and root_path else "—"
-        fmt_lbl = QLabel(f"Fmt: {fs_type}")
-        fmt_lbl.setStyleSheet("color: #888888; font-size: 10px;")
-        layout.addWidget(fmt_lbl, 2, 0, 1, 3)
+        self.fmt_lbl = QLabel(f"Fmt: {fs_type}")
+        self.fmt_lbl.setStyleSheet("color: #888888; font-size: 10px;")
+        layout.addWidget(self.fmt_lbl, 2, 0, 1, 3)
         
         last_ts = profile.get("last_backup_time", "")
         if last_ts:
@@ -824,13 +824,13 @@ class HDDCard(QFrame):
                 import datetime
                 dt = datetime.datetime.fromisoformat(last_ts)
                 fmt_time = dt.strftime("%Y-%m-%d %H:%M")
-                last_lbl = QLabel(f"Last: {fmt_time}")
+                self.last_lbl = QLabel(f"Last: {fmt_time}")
             except:
-                last_lbl = QLabel("Last: Unknown")
+                self.last_lbl = QLabel("Last: Unknown")
         else:
-            last_lbl = QLabel("Last: Never")
-        last_lbl.setStyleSheet("color: #888888; font-size: 10px;")
-        layout.addWidget(last_lbl, 3, 0, 1, 3)
+            self.last_lbl = QLabel("Last: Never")
+        self.last_lbl.setStyleSheet("color: #888888; font-size: 10px;")
+        layout.addWidget(self.last_lbl, 3, 0, 1, 3)
         
         # ── Row 4: Progress & Buttons ──
         bot_layout = QHBoxLayout()
@@ -845,32 +845,45 @@ class HDDCard(QFrame):
         
         bot_layout.addStretch()
         
-        btn_backup = QPushButton(qta.icon('fa5s.play', color='#121212', color_active='#000000'), "")
-        btn_backup.setObjectName("primary")
-        btn_backup.setFixedSize(24, 24)
-        btn_backup.setToolTip("Backup Now")
-        btn_backup.setEnabled(is_connected and not getattr(self.mw, "_backup_running", False))
-        btn_backup.clicked.connect(lambda: self.mw.queue_backup([self.hdd_id]))
-        bot_layout.addWidget(btn_backup)
+        self.btn_backup = QPushButton(qta.icon('fa5s.play', color='#121212', color_active='#000000'), "")
+        self.btn_backup.setObjectName("primary")
+        self.btn_backup.setFixedSize(24, 24)
+        self.btn_backup.setToolTip("Backup Now")
+        self.btn_backup.setEnabled(is_connected and not getattr(self.mw, "_backup_running", False))
+        self.btn_backup.clicked.connect(lambda: self.mw.queue_backup([self.hdd_id]))
+        bot_layout.addWidget(self.btn_backup)
         
-        ejected_device = hdd_manager.find_device_by_uuid(self.hdd_id) if not is_connected else None
+        self.btn_eject = None
+        self.btn_mount = None
+        last_dev = profile.get("last_device_node")
         
         if is_connected:
-            btn_eject = QPushButton(qta.icon('fa5s.eject', color='#A0A0A0', color_active='#00FFFF'), "")
-            btn_eject.setObjectName("chip")
-            btn_eject.setFixedSize(24, 24)
-            btn_eject.setToolTip("Eject Drive")
-            btn_eject.clicked.connect(lambda: self.mw.eject_hdd_by_id(self.hdd_id, self.root_path))
-            bot_layout.addWidget(btn_eject)
-        elif ejected_device:
-            btn_mount = QPushButton(qta.icon('fa5s.plug', color='#A0A0A0', color_active='#00FFFF'), "")
-            btn_mount.setObjectName("chip")
-            btn_mount.setFixedSize(24, 24)
-            btn_mount.setToolTip("Mount / Connect Drive")
-            btn_mount.clicked.connect(lambda: self.mw.mount_hdd_by_id(self.hdd_id))
-            bot_layout.addWidget(btn_mount)
+            self.btn_eject = QPushButton(qta.icon('fa5s.eject', color='#A0A0A0', color_active='#00FFFF'), "")
+            self.btn_eject.setObjectName("chip")
+            self.btn_eject.setFixedSize(24, 24)
+            self.btn_eject.setToolTip("Eject Drive")
+            self.btn_eject.clicked.connect(lambda: self.mw.eject_hdd_by_id(self.hdd_id, self.root_path))
+            bot_layout.addWidget(self.btn_eject)
+        elif last_dev:
+            self.btn_mount = QPushButton(qta.icon('fa5s.plug', color='gray'), "")
+            self.btn_mount.setObjectName("chip")
+            self.btn_mount.setFixedSize(24, 24)
+            self.btn_mount.setToolTip("Attempt to Mount Drive")
+            self.btn_mount.clicked.connect(lambda: self.mw.remount_drive(self.hdd_id))
+            bot_layout.addWidget(self.btn_mount)
             
         layout.addLayout(bot_layout, 4, 0, 1, 3)
+        
+        if not is_connected:
+            self.set_disconnected_state()
+
+    def set_disconnected_state(self):
+        """Visually update the card to a Disconnected state."""
+        self.icon_lbl.setStyleSheet("color: #333333;")
+        
+        self.btn_backup.hide()
+        if self.btn_eject:
+            self.btn_eject.hide()
 
     # ── Slots ─────────────────────────────────────────────────────────────────
 
@@ -940,13 +953,26 @@ class MainWindow(QMainWindow):
             on_backup_hdd    = self._backup_now_from_tray,
             on_open_settings = self.open_hdd_settings,
             on_eject_hdd     = self.eject_hdd_by_id,
-            on_mount_hdd     = self.mount_hdd_by_id,
+            on_mount_hdd     = self.remount_drive,
             on_quit          = QApplication.instance().quit,
             parent           = self,
         )
         self._tray.show()
 
         self._refresh_status()
+
+        # ── Auto-Detect Drives Polling ──
+        self._last_drives = set(hdd_manager._get_candidate_roots())
+        self._auto_detect_timer = QTimer(self)
+        self._auto_detect_timer.timeout.connect(self._check_for_drive_changes)
+        self._auto_detect_timer.start(2500)  # Check every 2.5 seconds
+
+    def _check_for_drive_changes(self):
+        """Silently polls for newly plugged or unplugged drives and refreshes the UI if changed."""
+        current_drives = set(hdd_manager._get_candidate_roots())
+        if current_drives != self._last_drives:
+            self._last_drives = current_drives
+            self._refresh_status()
 
     def closeEvent(self, event):
         """Hide to tray instead of quitting."""
@@ -965,11 +991,6 @@ class MainWindow(QMainWindow):
         self._show_window()
         self.queue_backup([hdd_id])
         
-    def mount_hdd_by_id(self, hdd_id: str):
-        profile = self.cfg.get("hdds", {}).get(hdd_id)
-        if not profile: return
-        self._log(f"⏷  Attempting to mount {profile.get('hdd_label', 'HDD')}... (Note: macOS requires diskutil for mounting)")
-        self._refresh_status()
 
     def _build_ui(self):
         central = QWidget()
@@ -1173,6 +1194,12 @@ class MainWindow(QMainWindow):
             is_conn = uid in connected_dict
             if is_conn and uid != "default":
                 any_connected = True
+                dev_node = hdd_manager.get_device_node(connected_dict[uid])
+                if dev_node:
+                    self.cfg["hdds"][uid]["last_device_node"] = dev_node
+                    from src import config
+                    config.save(self.cfg)
+                    
             root_path = connected_dict.get(uid, "")
             card = HDDCard(uid, profile, is_conn, root_path, self)
             
@@ -1280,24 +1307,34 @@ class MainWindow(QMainWindow):
             
         self._refresh_status()
 
-    def mount_hdd_by_id(self, hdd_id: str):
+    def remount_drive(self, hdd_id: str):
         profile = self.cfg.get("hdds", {}).get(hdd_id)
         if not profile: return
         
-        device = hdd_manager.find_device_by_uuid(hdd_id)
-        if not device:
-            QMessageBox.information(self, "Mount HDD", "No device node found to remount. Please replug the drive manually.")
-            self._log(f"⚠️  Cannot mount {profile.get('hdd_label', 'HDD')}: Drive is physically disconnected.")
+        device_node = profile.get("last_device_node")
+        if not device_node:
+            QMessageBox.critical(self, "Remount Failed", "No device node stored for this drive.")
             return
             
-        self._log(f"⏫  Mounting {profile.get('hdd_label', 'HDD')} ({device})…")
-        ok, msg, mount_path = hdd_manager.mount_hdd(device)
-        if ok:
-            self._log(f"✅  {msg}")
-            self._tray.notify("⏫ HDD Mounted", f"{profile.get('hdd_label', 'HDD')} is back online.")
+        import subprocess, platform
+        self._log(f"⏫  Attempting to remount {profile.get('hdd_label', 'HDD')} at {device_node}...")
+        
+        if platform.system() == "Darwin":
+            cmd = ['diskutil', 'mount', device_node]
+        elif platform.system() == "Linux":
+            cmd = ['udisksctl', 'mount', '-b', device_node]
         else:
-            self._log(f"⚠️  Mount failed: {msg}")
-            self._tray.notify("⚠️ Mount Failed", msg, is_error=True)
+            QMessageBox.critical(self, "Remount Failed", "Software remounting is not easily supported on this OS.")
+            return
+            
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode == 0:
+            self._log(f"✅  Remount successful: {result.stdout.strip()}")
+            self._refresh_status()
+        else:
+            err_msg = result.stderr.strip() or result.stdout.strip()
+            self._log(f"⚠️  Remount failed: {err_msg}")
+            QMessageBox.critical(self, "Mount Error", f"Command failed:\n{err_msg}")
             
         self._refresh_status()
 

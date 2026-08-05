@@ -1,6 +1,6 @@
 {
   "active_hdd_id": "BE238794-00EE-44B6-BC24-5F80639208DC",
-  "theme": "dark",
+  "theme": "light",
   "hdds": {
     "1C1E793E-33FD-3BAE-8F05-1FF362DB2787": {
       "hdd_label": "128ssd",
@@ -31,7 +31,8 @@
       "idle_auto_eject": true,
       "idle_timeout_minutes": 5,
       "enable_backup": true,
-      "enable_eject_mount": true
+      "enable_eject_mount": true,
+      "last_device_node": "/dev/disk3s2"
     },
     "BE238794-00EE-44B6-BC24-5F80639208DC": {
       "hdd_label": "500",
@@ -59,7 +60,8 @@
       "last_backup_time": "",
       "last_backup_files": 0,
       "enable_backup": false,
-      "enable_eject_mount": true
+      "enable_eject_mount": true,
+      "last_device_node": "/dev/disk4s1"
     },
     "A61E19C0-80C2-33ED-9971-C849FD63F925": {
       "hdd_label": "4GB Pen Drive",
@@ -89,7 +91,8 @@
       "last_backup_size": "",
       "last_backup_duration": "",
       "enable_backup": true,
-      "enable_eject_mount": true
+      "enable_eject_mount": true,
+      "last_device_node": "/dev/disk2"
     }
   },
   "hdd_label": "128",
