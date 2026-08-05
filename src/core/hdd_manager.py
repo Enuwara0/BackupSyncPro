@@ -465,6 +465,57 @@ def _get_win_volume_guid(drive_letter: str) -> Optional[str]:
     return None
 
 
+def _run_diskpart_script(script_content: str) -> Tuple[bool, str]:
+    """
+    Execute a diskpart script file safely on Windows.
+    Handles WinError 740 (Elevation Required) by attempting elevated execution via PowerShell RunAs.
+    Returns (success: bool, output_or_error_msg: str).
+    """
+    import tempfile
+    script_file = ""
+    try:
+        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt") as tf:
+            tf.write(script_content)
+            script_file = tf.name
+
+        # Direct execution attempt
+        try:
+            res = subprocess.run(
+                ["diskpart", "/s", script_file],
+                capture_output=True, text=True, timeout=15
+            )
+            if res.returncode == 0:
+                return True, res.stdout
+            if "Access is denied" not in res.stdout and "Access is denied" not in res.stderr:
+                return False, res.stderr.strip() or res.stdout.strip() or "diskpart execution failed."
+        except OSError as oe:
+            if getattr(oe, 'winerror', 0) != 740 and "elevation" not in str(oe).lower():
+                return False, f"diskpart error: {oe}"
+
+        # UAC Elevation Fallback: Run diskpart elevated using PowerShell Start-Process -Verb RunAs
+        try:
+            ps_cmd = f"Start-Process diskpart -ArgumentList '/s \"{script_file}\"' -Verb RunAs -Wait"
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                capture_output=True, text=True, timeout=30
+            )
+            if res.returncode == 0:
+                return True, "Elevated diskpart executed successfully."
+            else:
+                return False, "Administrator elevation prompt was declined or failed."
+        except Exception as pe:
+            return False, f"Elevated execution failed: {pe}"
+
+    except Exception as exc:
+        return False, f"diskpart script execution failed: {exc}"
+    finally:
+        if script_file and os.path.exists(script_file):
+            try:
+                os.remove(script_file)
+            except Exception:
+                pass
+
+
 def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
     """
     Safely unmount/eject the HDD at `root_path`.
@@ -541,30 +592,17 @@ def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
             except Exception:
                 pass
 
-            # Attempt 3: diskpart script remove letter
-            try:
-                import tempfile
-                clean_letter = drive_letter.rstrip(":")
-                script_content = f"select volume {clean_letter}\nremove letter={clean_letter}\n"
-                with tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt") as tf:
-                    tf.write(script_content)
-                    script_file = tf.name
+            # Attempt 3: diskpart script remove letter (with automatic WinError 740 elevation handling)
+            clean_letter = drive_letter.rstrip(":")
+            script_content = f"select volume {clean_letter}\nremove letter={clean_letter}\n"
+            ok_dp, msg_dp = _run_diskpart_script(script_content)
 
-                res = subprocess.run(["diskpart", "/s", script_file], capture_output=True, text=True, timeout=15)
-                try:
-                    os.remove(script_file)
-                except Exception:
-                    pass
+            if not os.path.exists(drive_slash):
+                return True, f"HDD ({drive_letter}) unmounted successfully. Safe to unplug, or click Mount to reconnect.", device_identifier
 
-                if res.returncode == 0 and not os.path.exists(drive_slash):
-                    return True, f"HDD ({drive_letter}) unmounted via diskpart. Safe to unplug, or click Mount to reconnect.", device_identifier
-                elif "Access is denied" in res.stdout or "Access is denied" in res.stderr:
-                    return False, "Unmount failed: Administrator privileges required for diskpart unmount.", None
-            except Exception as e:
-                print(f"[hdd_manager] Windows diskpart eject fallback failed: {e}")
-
-            # Verify unmount success
             if os.path.exists(drive_slash):
+                if not ok_dp:
+                    return False, f"Unmount failed: {msg_dp}", None
                 return False, f"Unmount failed: Drive {drive_letter} is still mounted or files are in use.", None
 
             return True, f"HDD ({drive_letter}) unmounted successfully.", device_identifier
@@ -672,42 +710,27 @@ def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
                     if res.returncode == 0 and os.path.exists(drive_slash):
                         return True, f"HDD remounted successfully at {drive_slash}.", drive_slash
                     elif "Access is denied" in res.stderr or res.returncode == 5:
-                        return False, "Mount failed: Administrator privileges required to reassign drive letters. Please run BackupSync Pro as Administrator.", None
+                        pass
                 except Exception:
                     pass
 
-            # Strategy 2: diskpart assign letter script
+            # Strategy 2: diskpart assign letter script (with automatic WinError 740 elevation handling)
             if drive_letter:
-                try:
-                    import tempfile
-                    clean_letter = drive_letter.rstrip(":")
-                    if vol_guid:
-                        script_content = f"select volume {vol_guid}\nassign letter={clean_letter}\nonline volume\n"
-                    else:
-                        script_content = f"select volume {clean_letter}\nassign letter={clean_letter}\nonline volume\n"
+                clean_letter = drive_letter.rstrip(":")
+                if vol_guid:
+                    script_content = f"select volume {vol_guid}\nassign letter={clean_letter}\nonline volume\n"
+                else:
+                    script_content = f"select volume {clean_letter}\nassign letter={clean_letter}\nonline volume\n"
 
-                    with tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt") as tf:
-                        tf.write(script_content)
-                        script_file = tf.name
-
-                    res = subprocess.run(["diskpart", "/s", script_file], capture_output=True, text=True, timeout=15)
-                    try:
-                        os.remove(script_file)
-                    except Exception:
-                        pass
-
-                    if res.returncode == 0 and drive_slash and os.path.exists(drive_slash):
-                        return True, f"HDD remounted successfully via diskpart at {drive_slash}.", drive_slash
-                    elif "Access is denied" in res.stdout or "Access is denied" in res.stderr:
-                        return False, "Mount failed: Administrator privileges required for diskpart. Please run BackupSync Pro as Administrator.", None
-                except Exception as e:
-                    print(f"[hdd_manager] Windows diskpart mount fallback failed: {e}")
+                ok_dp, msg_dp = _run_diskpart_script(script_content)
+                if drive_slash and os.path.exists(drive_slash):
+                    return True, f"HDD remounted successfully at {drive_slash}.", drive_slash
 
             # Final verification
             if drive_slash and os.path.exists(drive_slash):
                 return True, f"HDD mounted at {drive_slash}.", drive_slash
 
-            return False, f"Could not remount drive {drive_letter or device_node}. If the drive was physically disconnected, please replug it.", None
+            return False, f"Remount failed: Could not reassign drive letter {drive_letter or device_node}. Administrator privileges may be required.", None
 
     except subprocess.TimeoutExpired:
         return False, "Mount timed out. Try replugging the drive.", None
