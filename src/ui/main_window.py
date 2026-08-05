@@ -261,42 +261,53 @@ class MainWindow(QMainWindow):
         ThemeManager.apply_theme(QApplication.instance(), theme_name)
         
     def _refresh_status(self):
-        connected = hdd_manager.get_all_connected_hdds()
-        connected_dict = {uid: root for root, uid in connected}
-        
-        while self.scroll_layout.count():
-            item = self.scroll_layout.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-            elif item.spacerItem():
-                pass
-                
-        hdds = self.cfg.get("hdds", {})
-        has_real = any(uid != "default" for uid in hdds)
-        any_connected = False
-        
-        for uid, profile in hdds.items():
-            if uid == "default" and has_real:
-                continue
-            is_conn = uid in connected_dict
-            if is_conn and uid != "default":
-                any_connected = True
-                dev_node = hdd_manager.get_device_node(connected_dict[uid])
-                if dev_node:
-                    self.cfg["hdds"][uid]["last_device_node"] = dev_node
-                    from src.utils import config
-                    config.save(self.cfg)
-                    
-            root_path = connected_dict.get(uid, "")
-            card = HDDCard(uid, profile, is_conn, root_path, self)
+        try:
+            connected = hdd_manager.get_all_connected_hdds()
+            connected_dict = {uid: root for root, uid in connected}
             
-            self.scroll_layout.addWidget(card)
-        
-        is_running = getattr(self, "_backup_running", False)
-        self.backup_all_btn.setEnabled(any_connected and not is_running)
-        
-        # Update Tray Menu dynamically
-        self._tray.update_menu(self.cfg, set(connected_dict.keys()))
+            while self.scroll_layout.count():
+                item = self.scroll_layout.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+                elif item.spacerItem():
+                    pass
+                    
+            hdds = self.cfg.get("hdds", {})
+            has_real = any(uid != "default" for uid in hdds)
+            any_connected = False
+            
+            for uid, profile in hdds.items():
+                if uid == "default" and has_real:
+                    continue
+                is_conn = uid in connected_dict
+                if is_conn and uid != "default":
+                    any_connected = True
+                    dev_node = hdd_manager.get_device_node(connected_dict[uid])
+                    if dev_node:
+                        self.cfg["hdds"][uid]["last_device_node"] = dev_node
+                        from src.utils import config
+                        config.save(self.cfg)
+                        
+                root_path = connected_dict.get(uid, "")
+                # Safely normalize Windows paths
+                if root_path and os.name == 'nt':
+                    root_path = os.path.normpath(root_path)
+                    
+                card = HDDCard(uid, profile, is_conn, root_path, self)
+                
+                self.scroll_layout.addWidget(card)
+            
+            is_running = getattr(self, "_backup_running", False)
+            self.backup_all_btn.setEnabled(any_connected and not is_running)
+            
+            # Update Tray Menu dynamically
+            self._tray.update_menu(self.cfg, set(connected_dict.keys()))
+        except Exception as e:
+            import traceback
+            print("ERROR in _refresh_status:")
+            traceback.print_exc()
+            if hasattr(self, "_log"):
+                self._log(f"UI Error during refresh: {e}")
 
     def queue_backup(self, hdd_ids: list):
         if getattr(self, "_backup_running", False):

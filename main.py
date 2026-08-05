@@ -24,6 +24,15 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName("BackupSync Pro")
     
+    # Fix Windows DirectWrite raster font errors by setting a modern global font
+    from PyQt6.QtGui import QFont
+    if sys.platform == "win32":
+        app.setFont(QFont("Segoe UI", 9))
+    elif sys.platform == "darwin":
+        app.setFont(QFont(".AppleSystemUIFont", 13))
+    else:
+        app.setFont(QFont("Roboto", 10))
+    
     # Keep running when the main window is closed (tray stays active)
     app.setQuitOnLastWindowClosed(False)
     
