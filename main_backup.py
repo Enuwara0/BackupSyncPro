@@ -1678,8 +1678,8 @@ def headless_backup():
                 if delay_min > 0:
                     print(f"BackupSync: Waiting {delay_min} min before eject…")
                     time.sleep(delay_min * 60)
-                ok_ej, msg, _dev = hdd_manager.eject_hdd(root)
-                print(f"BackupSync: Eject — {msg}")
+                ok_ej, msg = hdd_manager.spindown_hdd(root)
+                print(f"BackupSync: Spin Down — {msg}")
         app.quit()
 
     worker = BackupWorker(include_paths, dest, excludes)

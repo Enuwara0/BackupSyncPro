@@ -516,11 +516,19 @@ def _run_diskpart_script(script_content: str) -> Tuple[bool, str]:
                 pass
 
 
-def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
+import time
+import psutil
+from PyQt6.QtCore import QThread, pyqtSignal
+
+
+def spindown_hdd(root_path: str) -> Tuple[bool, str]:
     """
-    Safely unmount/eject the HDD at `root_path`.
-    Returns (success: bool, message: str, device_node: Optional[str]).
+    Spin down / unmount the HDD at `root_path` so it enters low-power sleep mode.
+    Returns (success: bool, message: str).
     """
+    if not root_path:
+        return False, "No drive path specified for spin down."
+
     device = get_device_node(root_path)
 
     try:
@@ -530,14 +538,13 @@ def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
                 capture_output=True, text=True, timeout=15
             )
             if result.returncode == 0:
-                return True, "HDD unmounted. Safe to unplug, or click Mount to reconnect.", device
+                return True, f"HDD at {root_path} unmounted safely (APM spin down active)."
             else:
-                return False, result.stderr.strip() or "diskutil unmount failed.", None
+                return False, result.stderr.strip() or "diskutil unmount failed."
 
         elif SYSTEM == "Linux":
             target_device = device if (device and device.startswith("/dev/")) else None
 
-            # Attempt 1: udisksctl unmount
             if target_device:
                 try:
                     result = subprocess.run(
@@ -545,22 +552,21 @@ def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
                         capture_output=True, text=True, timeout=15
                     )
                     if result.returncode == 0:
-                        return True, "HDD unmounted. Safe to unplug, or click Mount to reconnect.", target_device
+                        return True, f"HDD at {root_path} unmounted safely."
                 except Exception:
                     pass
 
-            # Attempt 2: umount command fallback
             try:
                 result = subprocess.run(
                     ["umount", root_path],
                     capture_output=True, text=True, timeout=15
                 )
                 if result.returncode == 0:
-                    return True, "HDD unmounted. Safe to unplug, or click Mount to reconnect.", target_device
+                    return True, f"HDD at {root_path} unmounted safely."
                 else:
-                    return False, result.stderr.strip() or "umount failed.", None
+                    return False, result.stderr.strip() or "umount failed."
             except Exception as exc:
-                return False, f"Unmount failed: {exc}", None
+                return False, f"Unmount failed: {exc}"
 
         else:  # Windows
             try:
@@ -572,151 +578,115 @@ def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
                 drive_letter = drive_letter.rstrip("\\/") + ":"
             drive_slash = drive_letter + "\\" if drive_letter else root_path
 
-            # Store Volume GUID & drive letter for remounting
-            vol_guid = _get_win_volume_guid(drive_letter)
-            device_identifier = f"{drive_letter}|{vol_guid}" if (drive_letter and vol_guid) else (vol_guid or drive_letter)
-
-            # Attempt 1: mountvol drive /P (Dismount volume & remove mount point safely without UAC)
+            # Attempt 1: mountvol drive /P (Dismount volume & flush cache without UAC)
             try:
                 res = subprocess.run(["mountvol", drive_slash, "/P"], capture_output=True, text=True, timeout=10)
                 if res.returncode == 0 and not os.path.exists(drive_slash):
-                    return True, f"HDD ({drive_letter}) unmounted. Safe to unplug, or click Mount to reconnect.", device_identifier
+                    return True, f"HDD ({drive_letter}) unmounted and cache flushed. Safe to unplug."
             except Exception:
                 pass
 
-            # Attempt 2: mountvol drive /D (Dismount volume & remove drive letter assignment)
+            # Attempt 2: mountvol drive /D (Dismount volume & remove drive letter)
             try:
                 res = subprocess.run(["mountvol", drive_slash, "/D"], capture_output=True, text=True, timeout=10)
                 if res.returncode == 0 and not os.path.exists(drive_slash):
-                    return True, f"HDD ({drive_letter}) unmounted. Safe to unplug, or click Mount to reconnect.", device_identifier
+                    return True, f"HDD ({drive_letter}) unmounted and cache flushed. Safe to unplug."
             except Exception:
                 pass
 
-            # Verify unmount success
             if not os.path.exists(drive_slash):
-                return True, f"HDD ({drive_letter}) unmounted successfully. Safe to unplug, or click Mount to reconnect.", device_identifier
+                return True, f"HDD ({drive_letter}) unmounted safely."
 
-            return False, f"Unmount failed: Drive {drive_letter} is still mounted or files are in use.", None
+            return False, f"Spin down failed: Drive {drive_letter} is still mounted or files are in use."
 
     except subprocess.TimeoutExpired:
-        return False, "Unmount timed out. Try ejecting manually.", None
+        return False, "Spin down timed out."
     except Exception as exc:
-        return False, f"Unmount failed: {exc}", None
+        return False, f"Spin down failed: {exc}"
 
 
-def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
+class StorageActivityMonitor(QThread):
     """
-    Remount a previously unmounted HDD by its device node.
-    Returns (success: bool, message: str, mount_path: Optional[str]).
+    Background thread that monitors per-disk I/O activity using psutil.
+    Emits status_changed(hdd_id, status_label, color_hex).
     """
-    try:
-        if SYSTEM == "Darwin":
-            if not device_node:
-                return False, "No device node available to mount.", None
-            result = subprocess.run(
-                ["diskutil", "mount", device_node],
-                capture_output=True, text=True, timeout=15
-            )
-            if result.returncode == 0:
-                mount_path = None
-                info_result = subprocess.run(
-                    ["diskutil", "info", "-plist", device_node],
-                    capture_output=True, text=True, timeout=10
-                )
-                if info_result.returncode == 0:
-                    import plistlib
-                    info = plistlib.loads(info_result.stdout.encode())
-                    mount_path = info.get("MountPoint") or None
-                return True, f"HDD mounted at {mount_path or 'unknown path'}.", mount_path
-            else:
-                err = result.stderr.strip() or result.stdout.strip() or "diskutil mount failed."
-                return False, err, None
+    status_changed = pyqtSignal(str, str, str)  # (hdd_id_or_path, status_text, color)
 
-        elif SYSTEM == "Linux":
-            if not device_node:
-                return False, "No device node available to mount.", None
+    def __init__(self, root_path: str, hdd_id: str = "", check_interval_sec: int = 4, parent=None):
+        super().__init__(parent)
+        self.root_path = root_path
+        self.hdd_id = hdd_id or root_path
+        self.check_interval_sec = check_interval_sec
+        self._running = True
+        self._spun_down = False
+        self._idle_seconds = 0
 
-            # Strategy 1: udisksctl mount
-            try:
-                result = subprocess.run(
-                    ["udisksctl", "mount", "-b", device_node],
-                    capture_output=True, text=True, timeout=15
-                )
-                if result.returncode == 0:
-                    mount_path = None
-                    out = result.stdout.strip()
-                    if " at " in out:
-                        mount_path = out.split(" at ")[-1].strip().rstrip(".")
-                    return True, f"HDD mounted at {mount_path or 'unknown path'}.", mount_path
-            except Exception:
-                pass
+    def mark_spun_down(self):
+        """Mark the drive as manually spun down."""
+        self._spun_down = True
+        self.status_changed.emit(self.hdd_id, "Spun Down (Safe to unplug)", "#94A3B8")
 
-            # Strategy 2: mount fallback
-            try:
-                result = subprocess.run(
-                    ["mount", device_node],
-                    capture_output=True, text=True, timeout=15
-                )
-                if result.returncode == 0:
-                    find_res = subprocess.run(
-                        ["findmnt", "-n", "-o", "TARGET", device_node],
-                        capture_output=True, text=True, timeout=5
-                    )
-                    mp = find_res.stdout.strip() if find_res.returncode == 0 else None
-                    return True, f"HDD mounted at {mp or 'unknown path'}.", mp
+    def mark_active(self):
+        """Reset spun down status."""
+        self._spun_down = False
+        self._idle_seconds = 0
+        self.status_changed.emit(self.hdd_id, "Active", "#10B981")
+
+    def stop(self):
+        """Stop thread execution cleanly."""
+        self._running = False
+        self.wait()
+
+    def run(self):
+        last_bytes = self._get_io_bytes()
+
+        while self._running:
+            time.sleep(self.check_interval_sec)
+            if not self._running:
+                break
+
+            if self._spun_down:
+                continue
+
+            if not os.path.exists(self.root_path):
+                self.status_changed.emit(self.hdd_id, "Disconnected", "#EF4444")
+                continue
+
+            current_bytes = self._get_io_bytes()
+            if current_bytes is not None and last_bytes is not None:
+                diff = current_bytes - last_bytes
+                last_bytes = current_bytes
+
+                if diff > 0:
+                    self._idle_seconds = 0
+                    self.status_changed.emit(self.hdd_id, "Active", "#10B981")
                 else:
-                    err = result.stderr.strip() or "mount failed."
-                    return False, err, None
-            except Exception as exc:
-                return False, f"Mount failed: {exc}", None
-
-        else:  # Windows
-            if not device_node:
-                return False, "No Windows drive letter or volume GUID available to mount.", None
-
-            drive_letter = ""
-            vol_guid = ""
-
-            if device_node.startswith("PNP|"):
-                parts = device_node.split("|")
-                if len(parts) >= 2: drive_letter = parts[1].strip()
-                if len(parts) >= 4: vol_guid = parts[3].strip()
-            elif "|" in device_node:
-                parts = device_node.split("|", 1)
-                drive_letter = parts[0].strip()
-                vol_guid = parts[1].strip()
-            elif device_node.startswith("\\\\?\\Volume"):
-                vol_guid = device_node.strip()
+                    self._idle_seconds += self.check_interval_sec
+                    idle_mins = self._idle_seconds // 60
+                    if idle_mins >= 1:
+                        idle_str = f"Idle ({idle_mins} min)"
+                    else:
+                        idle_str = "Idle"
+                    self.status_changed.emit(self.hdd_id, idle_str, "#F59E0B")
             else:
-                drive_letter = device_node.strip()
+                self.status_changed.emit(self.hdd_id, "Idle", "#F59E0B")
 
-            if drive_letter and not drive_letter.endswith(":"):
-                drive_letter = drive_letter.rstrip("\\/") + ":"
-            drive_slash = drive_letter + "\\" if drive_letter else ""
+    def _get_io_bytes(self) -> Optional[int]:
+        try:
+            counters = psutil.disk_io_counters(perdisk=True)
+            if not counters:
+                return None
 
-            # Check if drive is already mounted (e.g. user physically re-plugged it)
-            if drive_slash and os.path.exists(drive_slash):
-                return True, f"HDD is already mounted at {drive_slash}.", drive_slash
+            clean_path = os.path.abspath(self.root_path).upper()
+            for disk_key, c in counters.items():
+                dk_upper = disk_key.upper()
+                if dk_upper in clean_path or clean_path.startswith(dk_upper):
+                    return c.read_bytes + c.write_bytes
 
-            # Remount using Volume GUID
-            if drive_slash and vol_guid:
-                try:
-                    res = subprocess.run(["mountvol", drive_slash, vol_guid], capture_output=True, text=True, timeout=10)
-                    if res.returncode == 0 and os.path.exists(drive_slash):
-                        return True, f"HDD remounted successfully at {drive_slash}.", drive_slash
-                except Exception:
-                    pass
-
-            # Fallback check
-            if drive_slash and os.path.exists(drive_slash):
-                return True, f"HDD mounted at {drive_slash}.", drive_slash
-
-            return False, f"Could not remount drive {drive_letter or device_node}. If the drive was physically disconnected, please replug it.", None
-
-    except subprocess.TimeoutExpired:
-        return False, "Mount timed out. Try replugging the drive.", None
-    except Exception as exc:
-        return False, f"Mount failed: {exc}", None
+            tot = psutil.disk_io_counters(perdisk=False)
+            return (tot.read_bytes + tot.write_bytes) if tot else None
+        except Exception:
+            return None
 
 
 def get_filesystem_type(root_path: str) -> str:

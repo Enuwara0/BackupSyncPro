@@ -272,7 +272,14 @@ class HDDCard(QFrame):
         self.last_lbl.setStyleSheet("color: #888888; font-size: 10px;")
         layout.addWidget(self.last_lbl, 3, 0, 1, 3)
         
-        # ── Row 4: Progress & Buttons ──
+        # ── Activity Status Badge ──
+        init_status = "Active" if is_connected else "Spun Down"
+        init_color = "#10B981" if is_connected else "#94A3B8"
+        self.status_lbl = QLabel(f"Status: {init_status}")
+        self.status_lbl.setStyleSheet(f"color: {init_color}; font-size: 10px; font-weight: bold;")
+        layout.addWidget(self.status_lbl, 4, 0, 1, 3)
+
+        # ── Row 5: Progress & Buttons ──
         bot_layout = QHBoxLayout()
         prog_bar = QProgressBar()
         prog_bar.setValue(pct)
@@ -293,37 +300,31 @@ class HDDCard(QFrame):
         self.btn_backup.clicked.connect(lambda: self.mw.queue_backup([self.hdd_id]))
         bot_layout.addWidget(self.btn_backup)
         
-        self.btn_eject = None
-        self.btn_mount = None
-        last_dev = profile.get("last_device_node")
-        
-        if is_connected:
-            self.btn_eject = QPushButton(qta.icon('fa5s.eject', color='#A0A0A0', color_active='#00FFFF'), "")
-            self.btn_eject.setObjectName("chip")
-            self.btn_eject.setFixedSize(24, 24)
-            self.btn_eject.setToolTip("Eject Drive")
-            self.btn_eject.clicked.connect(lambda: self.mw.eject_hdd_by_id(self.hdd_id, self.root_path))
-            bot_layout.addWidget(self.btn_eject)
-        elif last_dev:
-            self.btn_mount = QPushButton(qta.icon('fa5s.plug', color='gray'), "")
-            self.btn_mount.setObjectName("chip")
-            self.btn_mount.setFixedSize(24, 24)
-            self.btn_mount.setToolTip("Attempt to Mount Drive")
-            self.btn_mount.clicked.connect(lambda: self.mw.remount_drive(self.hdd_id))
-            bot_layout.addWidget(self.btn_mount)
+        self.btn_spindown = QPushButton(qta.icon('fa5s.moon', color='#A0A0A0', color_active='#00FFFF'), "")
+        self.btn_spindown.setObjectName("chip")
+        self.btn_spindown.setFixedSize(24, 24)
+        self.btn_spindown.setToolTip("Spin Down Now (Safe Unplug)")
+        self.btn_spindown.setEnabled(is_connected)
+        self.btn_spindown.clicked.connect(lambda: self.mw.spindown_hdd_by_id(self.hdd_id, self.root_path))
+        bot_layout.addWidget(self.btn_spindown)
             
-        layout.addLayout(bot_layout, 4, 0, 1, 3)
+        layout.addLayout(bot_layout, 5, 0, 1, 3)
         
         if not is_connected:
             self.set_disconnected_state()
 
+    def set_activity_status(self, hdd_id_or_path: str, status_text: str, color_hex: str = "#10B981"):
+        """Dynamically update the drive activity status text and badge color."""
+        if hasattr(self, "status_lbl"):
+            self.status_lbl.setText(f"Status: {status_text}")
+            self.status_lbl.setStyleSheet(f"color: {color_hex}; font-size: 10px; font-weight: bold;")
+
     def set_disconnected_state(self):
         """Visually update the card to a Disconnected state."""
         self.icon_lbl.setStyleSheet("color: #333333;")
-        
         self.btn_backup.hide()
-        if self.btn_eject:
-            self.btn_eject.hide()
+        if hasattr(self, "btn_spindown"):
+            self.btn_spindown.hide()
 
     # ── Slots ─────────────────────────────────────────────────────────────────
 

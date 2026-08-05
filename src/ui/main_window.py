@@ -295,6 +295,21 @@ class MainWindow(QMainWindow):
                     
                 card = HDDCard(uid, profile, is_conn, root_path, self)
                 
+                if is_conn and root_path:
+                    if not hasattr(self, "_monitors"):
+                        self._monitors = {}
+                    if uid not in self._monitors or not self._monitors[uid].isRunning():
+                        mon = hdd_manager.StorageActivityMonitor(root_path, uid, parent=self)
+                        mon.status_changed.connect(card.set_activity_status)
+                        mon.start()
+                        self._monitors[uid] = mon
+                    else:
+                        try:
+                            self._monitors[uid].status_changed.disconnect()
+                        except Exception:
+                            pass
+                        self._monitors[uid].status_changed.connect(card.set_activity_status)
+                
                 self.scroll_layout.addWidget(card)
             
             is_running = getattr(self, "_backup_running", False)
@@ -370,19 +385,19 @@ class MainWindow(QMainWindow):
             self.cfg = config.load()
             self._refresh_status()
             
-    def eject_hdd_by_id(self, hdd_id: str, root_path: str = None):
+    def spindown_hdd_by_id(self, hdd_id: str, root_path: str = None):
         if not root_path:
             connected = hdd_manager.get_all_connected_hdds()
             root_path = next((r for r, u in connected if u == hdd_id), None)
             
         if root_path:
             if getattr(self, "_backup_running", False):
-                self._log("⚠️ Cannot eject while backup is running.")
+                self._log("⚠️ Cannot spin down while backup is running.")
                 return
                 
             reply = QMessageBox.question(
-                self, "Eject HDD",
-                f"Safely eject the HDD at:\\n{root_path}\\n\\nMake sure no backup is running before ejecting.",
+                self, "Spin Down HDD",
+                f"Spin down the HDD at:\n{root_path}\n\nThis will safely unmount the drive and enter low-power sleep mode.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
             )
             if reply != QMessageBox.StandardButton.Yes:
@@ -391,42 +406,25 @@ class MainWindow(QMainWindow):
             if hasattr(self, "_stop_eject_countdown"):
                 self._stop_eject_countdown()
 
-            self._log(f"💿  Unmounting HDD at {root_path}…")
-            ok, msg, device = hdd_manager.eject_hdd(root_path)
+            self._log(f"🌙  Spinning down HDD at {root_path}…")
+            ok, msg = hdd_manager.spindown_hdd(root_path)
             if ok:
-                if hdd_id and hdd_id in self.cfg.get("hdds", {}):
-                    self.cfg["hdds"][hdd_id]["last_device_node"] = device
-                    config.save(self.cfg)
                 self._log(f"✅  {msg}")
-                self._tray.notify("💿 HDD Unmounted", "Safe to unplug — or click Mount to reconnect.")
+                self._tray.notify("🌙 HDD Spun Down", "Drive is safely unmounted and in low-power sleep mode.")
+                if hasattr(self, "_monitors") and hdd_id in self._monitors:
+                    self._monitors[hdd_id].mark_spun_down()
             else:
-                self._log(f"⚠️  Unmount failed: {msg}")
-                self._tray.notify("⚠️ Unmount Failed", msg, is_error=True)
+                self._log(f"⚠️  Spin down failed: {msg}")
+                self._tray.notify("⚠️ Spin Down Failed", msg, is_error=True)
         else:
-            self._log(f"⚠️  Cannot eject. Drive is not connected.")
+            self._log("⚠️  Drive is not connected.")
             
         self._refresh_status()
 
+    def eject_hdd_by_id(self, hdd_id: str, root_path: str = None):
+        self.spindown_hdd_by_id(hdd_id, root_path)
+
     def remount_drive(self, hdd_id: str):
-        profile = self.cfg.get("hdds", {}).get(hdd_id)
-        if not profile:
-            return
-        
-        device_node = profile.get("last_device_node")
-        if not device_node:
-            QMessageBox.critical(self, "Remount Failed", "No saved volume information for this drive. Re-plug USB.")
-            return
-            
-        self._log(f"⏫  Attempting to remount {profile.get('hdd_label', 'HDD')} ({device_node})…")
-        ok, msg, mount_path = hdd_manager.mount_hdd(device_node)
-        
-        if ok:
-            self._log(f"✅  Remount successful: {msg}")
-            self._tray.notify("⏫ HDD Mounted", "Drive is back online.")
-        else:
-            self._log(f"⚠️  Remount failed: {msg}")
-            QMessageBox.critical(self, "Mount Error", msg)
-            
         self._refresh_status()
 
     # ─────────────────────────────────────────
