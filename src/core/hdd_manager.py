@@ -420,32 +420,6 @@ def get_device_node(root_path: str) -> Optional[str]:
     return None
 
 
-def _get_win_pnp_device_id(drive_letter: str) -> Optional[str]:
-    """Get the Windows PNP Device InstanceId using robust CIM/WMI traversal."""
-    if not drive_letter:
-        return None
-    try:
-        clean_letter = drive_letter.rstrip(":\\/") + ":"
-        # Trace: LogicalDisk -> DiskPartition -> DiskDrive -> PNPDeviceID
-        ps_cmd = (
-            f"Get-CimInstance -ClassName Win32_LogicalDisk -Filter \"DeviceID='{clean_letter}'\" | "
-            f"Get-CimAssociatedInstance -ResultClass Win32_DiskPartition | "
-            f"Get-CimAssociatedInstance -ResultClass Win32_DiskDrive | "
-            f"Select-Object -ExpandProperty PNPDeviceID"
-        )
-        res = subprocess.run(
-            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
-            capture_output=True, text=True, timeout=10
-        )
-        out = res.stdout.strip()
-        if res.returncode == 0 and out:
-            # If multiple lines return, grab the first valid ID
-            return out.splitlines()[0].strip()
-    except Exception as e:
-        print(f"[hdd_manager] CIM/WMI PnP ID resolution failed: {e}")
-    return None
-
-
 def _get_win_volume_guid(drive_letter: str) -> Optional[str]:
     """Get Windows Volume GUID (e.g. \\?\\Volume{12345678-1234-1234-1234-123456789abc}\\) for a drive letter."""
     if not drive_letter:
@@ -598,31 +572,31 @@ def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
                 drive_letter = drive_letter.rstrip("\\/") + ":"
             drive_slash = drive_letter + "\\" if drive_letter else root_path
 
-            pnp_id = _get_win_pnp_device_id(drive_letter)
+            # Store Volume GUID & drive letter for remounting
             vol_guid = _get_win_volume_guid(drive_letter)
-            device_identifier = f"PNP|{drive_letter}|{pnp_id or ''}|{vol_guid or ''}"
+            device_identifier = f"{drive_letter}|{vol_guid}" if (drive_letter and vol_guid) else (vol_guid or drive_letter)
 
-            if not pnp_id:
-                return False, f"Could not determine Plug-and-Play Device ID for drive {drive_letter}.", None
-
-            # Force Windows UAC Admin Elevation prompt via Start-Process powershell -Verb RunAs
+            # Attempt 1: mountvol drive /P (Dismount volume & remove mount point safely without UAC)
             try:
-                ps_cmd = f"Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile -Command Disable-PnpDevice -InstanceId ''{pnp_id}'' -Confirm:$false'"
-                subprocess.run(
-                    ["powershell", "-NoProfile", "-Command", ps_cmd],
-                    capture_output=True, text=True, timeout=30
-                )
-            except Exception as pe:
-                print(f"[hdd_manager] Elevated Disable-PnpDevice execution error: {pe}")
+                res = subprocess.run(["mountvol", drive_slash, "/P"], capture_output=True, text=True, timeout=10)
+                if res.returncode == 0 and not os.path.exists(drive_slash):
+                    return True, f"HDD ({drive_letter}) unmounted. Safe to unplug, or click Mount to reconnect.", device_identifier
+            except Exception:
+                pass
 
-            import time
-            time.sleep(3)  # Wait for Windows to spin down and unmount hardware
+            # Attempt 2: mountvol drive /D (Dismount volume & remove drive letter assignment)
+            try:
+                res = subprocess.run(["mountvol", drive_slash, "/D"], capture_output=True, text=True, timeout=10)
+                if res.returncode == 0 and not os.path.exists(drive_slash):
+                    return True, f"HDD ({drive_letter}) unmounted. Safe to unplug, or click Mount to reconnect.", device_identifier
+            except Exception:
+                pass
 
-            # Verification: Check if drive is still accessible
-            if os.path.exists(drive_slash):
-                return False, "Administrative privileges (UAC) were denied or failed. Please click Yes on the admin prompt to power down/up the HDD.", None
+            # Verify unmount success
+            if not os.path.exists(drive_slash):
+                return True, f"HDD ({drive_letter}) unmounted successfully. Safe to unplug, or click Mount to reconnect.", device_identifier
 
-            return True, f"HDD ({drive_letter}) safely powered down and ejected.", device_identifier
+            return False, f"Unmount failed: Drive {drive_letter} is still mounted or files are in use.", None
 
     except subprocess.TimeoutExpired:
         return False, "Unmount timed out. Try ejecting manually.", None
@@ -698,16 +672,14 @@ def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
 
         else:  # Windows
             if not device_node:
-                return False, "No Windows drive letter or PNP Device ID available to mount.", None
+                return False, "No Windows drive letter or volume GUID available to mount.", None
 
             drive_letter = ""
-            pnp_id = ""
             vol_guid = ""
 
             if device_node.startswith("PNP|"):
                 parts = device_node.split("|")
                 if len(parts) >= 2: drive_letter = parts[1].strip()
-                if len(parts) >= 3: pnp_id = parts[2].strip()
                 if len(parts) >= 4: vol_guid = parts[3].strip()
             elif "|" in device_node:
                 parts = device_node.split("|", 1)
@@ -722,30 +694,24 @@ def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
                 drive_letter = drive_letter.rstrip("\\/") + ":"
             drive_slash = drive_letter + "\\" if drive_letter else ""
 
-            # Check if drive is already mounted
+            # Check if drive is already mounted (e.g. user physically re-plugged it)
             if drive_slash and os.path.exists(drive_slash):
                 return True, f"HDD is already mounted at {drive_slash}.", drive_slash
 
-            if not pnp_id:
-                return False, f"Could not determine Plug-and-Play Device ID to remount drive {drive_letter}.", None
+            # Remount using Volume GUID
+            if drive_slash and vol_guid:
+                try:
+                    res = subprocess.run(["mountvol", drive_slash, vol_guid], capture_output=True, text=True, timeout=10)
+                    if res.returncode == 0 and os.path.exists(drive_slash):
+                        return True, f"HDD remounted successfully at {drive_slash}.", drive_slash
+                except Exception:
+                    pass
 
-            # Force Windows UAC Admin Elevation prompt via Start-Process powershell -Verb RunAs
-            try:
-                ps_cmd = f"Start-Process powershell -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile -Command Enable-PnpDevice -InstanceId ''{pnp_id}'' -Confirm:$false'"
-                subprocess.run(
-                    ["powershell", "-NoProfile", "-Command", ps_cmd],
-                    capture_output=True, text=True, timeout=30
-                )
-            except Exception as pe:
-                print(f"[hdd_manager] Elevated Enable-PnpDevice execution error: {pe}")
-
-            import time
-            time.sleep(3)  # Wait for Windows to spin up hardware and mount volume
-
+            # Fallback check
             if drive_slash and os.path.exists(drive_slash):
-                return True, f"HDD powered up and remounted successfully at {drive_slash}.", drive_slash
+                return True, f"HDD mounted at {drive_slash}.", drive_slash
 
-            return False, "Administrative privileges (UAC) were denied or failed. Please click Yes on the admin prompt to power down/up the HDD.", None
+            return False, f"Could not remount drive {drive_letter or device_node}. If the drive was physically disconnected, please replug it.", None
 
     except subprocess.TimeoutExpired:
         return False, "Mount timed out. Try replugging the drive.", None
