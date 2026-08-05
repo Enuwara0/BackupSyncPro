@@ -17,7 +17,7 @@ import sys
 from PyQt6.QtCore    import QSize, Qt
 from PyQt6.QtGui     import QColor, QIcon, QPainter, QPixmap, QPen, QBrush, QFont
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
-from src import hdd_manager
+from src.core import hdd_manager
 
 def resource_path(relative_path: str) -> str:
     """
