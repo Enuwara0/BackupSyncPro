@@ -18,6 +18,7 @@ from PyQt6.QtCore    import QSize, Qt
 from PyQt6.QtGui     import QColor, QIcon, QPainter, QPixmap, QPen, QBrush, QFont
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
 from src.core import hdd_manager
+from src.utils.theme import ThemeManager
 
 def resource_path(relative_path: str) -> str:
     """
@@ -174,7 +175,7 @@ class TrayIcon(QSystemTrayIcon):
         self.menu.clear()
         
         show_action = self.menu.addAction("BackupSync Pro")
-        show_action.setFont(QFont("", 13, QFont.Weight.Bold))
+        show_action.setFont(ThemeManager.get_font(13, bold=True))
         show_action.triggered.connect(self._on_show)
         
         self.menu.addSeparator()

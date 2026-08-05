@@ -202,12 +202,12 @@ class HDDCard(QFrame):
         
         # ── Row 0: Icon, Title, Menu ──
         self.icon_lbl = QLabel("⛁")
-        self.icon_lbl.setFont(QFont("", 24))
+        self.icon_lbl.setFont(ThemeManager.get_font(24))
         self.icon_lbl.setStyleSheet("color: #7a8294;")
         layout.addWidget(self.icon_lbl, 0, 0)
         
         title = QLabel(profile.get("hdd_label", "Unknown HDD"))
-        title.setFont(QFont("", 13, QFont.Weight.Bold))
+        title.setFont(ThemeManager.get_font(13, bold=True))
         layout.addWidget(title, 0, 1)
         
         from PyQt6.QtWidgets import QMenu, QSizePolicy, QToolButton
@@ -246,7 +246,7 @@ class HDDCard(QFrame):
         
         # ── Row 1-3: Info ──
         raw_path = root_path if is_connected else "Disconnected"
-        fm = QFontMetrics(QFont("", 10))
+        fm = QFontMetrics(ThemeManager.get_font(10))
         elided_path = fm.elidedText(raw_path, Qt.TextElideMode.ElideMiddle, 180)
         path_lbl = QLabel(elided_path)
         path_lbl.setObjectName("infoLabel")
@@ -279,7 +279,7 @@ class HDDCard(QFrame):
         prog_bar.setTextVisible(False)
         prog_bar.setFixedHeight(4)
         pct_lbl = QLabel(f"{pct}%")
-        pct_lbl.setFont(QFont("", 10, QFont.Weight.Bold))
+        pct_lbl.setFont(ThemeManager.get_font(10, bold=True))
         bot_layout.addWidget(prog_bar)
         bot_layout.addWidget(pct_lbl)
         

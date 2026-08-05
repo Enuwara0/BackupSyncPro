@@ -89,11 +89,11 @@ class MainWindow(QMainWindow):
         # ── Header ──
         hdr = QHBoxLayout()
         logo = QLabel("🔒")
-        logo.setFont(QFont("", 26))
+        logo.setFont(ThemeManager.get_font(26))
         hdr.addWidget(logo)
         col = QVBoxLayout()
         title = QLabel("BackupSync Pro")
-        title.setFont(QFont("", 17, QFont.Weight.Bold))
+        title.setFont(ThemeManager.get_font(17, bold=True))
         sub = QLabel("Smart, scheduled, cross-platform backup")
         sub.setObjectName("subtextLabel")
         col.addWidget(title)
@@ -165,13 +165,13 @@ class MainWindow(QMainWindow):
         banner_lay.setSpacing(12)
 
         self._eject_icon_lbl = QLabel("💿")
-        self._eject_icon_lbl.setFont(QFont("", 18))
+        self._eject_icon_lbl.setFont(ThemeManager.get_font(18))
         banner_lay.addWidget(self._eject_icon_lbl)
 
         txt_col = QVBoxLayout()
         txt_col.setSpacing(2)
         self._eject_title_lbl = QLabel("Auto-Eject Pending")
-        self._eject_title_lbl.setFont(QFont("", 11, QFont.Weight.Bold))
+        self._eject_title_lbl.setFont(ThemeManager.get_font(11, bold=True))
         self._eject_title_lbl.setObjectName("accentLabel")
         self._eject_time_lbl = QLabel("Ejecting in 2:00")
         self._eject_time_lbl.setObjectName("subtextLabel")
@@ -203,7 +203,7 @@ class MainWindow(QMainWindow):
 
         log_hdr = QHBoxLayout()
         log_title = QLabel("Log Output")
-        log_title.setFont(QFont("", 13, QFont.Weight.Bold))
+        log_title.setFont(ThemeManager.get_font(13, bold=True))
         log_hdr.addWidget(log_title)
         log_hdr.addStretch()
         

@@ -8,7 +8,7 @@ Strategy:
                 NEVER adds padding/margin to bare class selectors like QPushButton.
 """
 
-from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtGui import QColor, QFont, QPalette
 from PyQt6.QtWidgets import QApplication
 
 
@@ -65,6 +65,17 @@ class ThemeManager:
     # ══════════════════════════════════════════════════════════════
     #  Public API
     # ══════════════════════════════════════════════════════════════
+    @classmethod
+    def get_font(cls, size: int = 10, bold: bool = False, weight: QFont.Weight = QFont.Weight.Normal) -> QFont:
+        """Return a copy of the application global font with specified size and weight, avoiding MS Sans Serif GDI fallback errors."""
+        font = QFont(QApplication.font())
+        font.setPointSize(size)
+        if bold:
+            font.setBold(True)
+        elif weight != QFont.Weight.Normal:
+            font.setWeight(weight)
+        return font
+
     @classmethod
     def apply_theme(cls, app: QApplication, theme_name: str) -> None:
         """Apply palette + QSS. Safe — never breaks widget geometry."""

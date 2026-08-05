@@ -404,14 +404,63 @@ def get_device_node(root_path: str) -> Optional[str]:
             except Exception as e:
                 print(f"[hdd_manager] lsblk fallback failed: {e}")
 
-        else:  # Windows — drive letter is device identifier
+        else:  # Windows — drive letter & Volume GUID pair
             try:
-                return str(Path(root_path).drive) or root_path.rstrip("\\/")
+                drive_letter = str(Path(root_path).drive) if root_path else root_path.rstrip("\\/")
+                if drive_letter and not drive_letter.endswith(":"):
+                    drive_letter = drive_letter.rstrip("\\/") + ":"
+                vol_guid = _get_win_volume_guid(drive_letter)
+                return f"{drive_letter}|{vol_guid}" if (drive_letter and vol_guid) else drive_letter
             except Exception:
                 return root_path.rstrip("\\/")
 
     except Exception as e:
         print(f"[hdd_manager] Critical failure in get_device_node: {e}")
+
+    return None
+
+
+def _get_win_volume_guid(drive_letter: str) -> Optional[str]:
+    """Get Windows Volume GUID (e.g. \\?\\Volume{12345678-1234-1234-1234-123456789abc}\\) for a drive letter."""
+    if not drive_letter:
+        return None
+    try:
+        drive = drive_letter.rstrip("\\/")
+        if not drive.endswith(":"):
+            drive = drive + ":"
+        drive_slash = drive + "\\"
+
+        # Method 1: Win32 API GetVolumeNameForVolumeMountPointW
+        try:
+            import ctypes
+            buf = ctypes.create_unicode_buffer(260)
+            if ctypes.windll.kernel32.GetVolumeNameForVolumeMountPointW(drive_slash, buf, 260):
+                return buf.value
+        except Exception:
+            pass
+
+        # Method 2: mountvol command output
+        try:
+            res = subprocess.run(["mountvol", drive_slash, "/L"], capture_output=True, text=True, timeout=5)
+            if res.returncode == 0 and res.stdout.strip():
+                return res.stdout.strip()
+        except Exception:
+            pass
+
+        # Method 3: PowerShell Get-Volume
+        try:
+            clean_letter = drive.rstrip(":")
+            ps_cmd = f"(Get-Volume -DriveLetter {clean_letter}).UniqueId"
+            res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd], capture_output=True, text=True, timeout=5)
+            if res.returncode == 0 and res.stdout.strip():
+                guid = res.stdout.strip()
+                if not guid.endswith("\\"):
+                    guid += "\\"
+                return guid
+        except Exception:
+            pass
+    except Exception:
+        pass
 
     return None
 
@@ -463,17 +512,62 @@ def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
                 return False, f"Unmount failed: {exc}", None
 
         else:  # Windows
-            drive_letter = str(Path(root_path).drive) if root_path else root_path.rstrip("\\/")
-            ps_script = (
-                f"$shell = New-Object -ComObject Shell.Application; "
-                f"$folder = $shell.Namespace(17).ParseName('{drive_letter}'); "
-                f"if ($folder) {{ $folder.InvokeVerb('Eject') }}"
-            )
-            subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_script],
-                capture_output=True, text=True, timeout=15
-            )
-            return True, "Eject signal sent. To reconnect, replug the drive and click Scan.", drive_letter
+            try:
+                drive_letter = str(Path(root_path).drive) if root_path else root_path.rstrip("\\/")
+            except Exception:
+                drive_letter = root_path.rstrip("\\/")
+
+            if drive_letter and not drive_letter.endswith(":"):
+                drive_letter = drive_letter.rstrip("\\/") + ":"
+            drive_slash = drive_letter + "\\" if drive_letter else root_path
+
+            # Store Volume GUID & drive letter for remounting
+            vol_guid = _get_win_volume_guid(drive_letter)
+            device_identifier = f"{drive_letter}|{vol_guid}" if (drive_letter and vol_guid) else (device or drive_letter)
+
+            # Attempt 1: mountvol drive /P (Dismount volume & turn off / remove mount point)
+            try:
+                res = subprocess.run(["mountvol", drive_slash, "/P"], capture_output=True, text=True, timeout=10)
+                if res.returncode == 0 and not os.path.exists(drive_slash):
+                    return True, f"HDD ({drive_letter}) unmounted. Safe to unplug, or click Mount to reconnect.", device_identifier
+            except Exception:
+                pass
+
+            # Attempt 2: mountvol drive /D (Dismount volume & remove drive letter assignment)
+            try:
+                res = subprocess.run(["mountvol", drive_slash, "/D"], capture_output=True, text=True, timeout=10)
+                if res.returncode == 0 and not os.path.exists(drive_slash):
+                    return True, f"HDD ({drive_letter}) unmounted. Safe to unplug, or click Mount to reconnect.", device_identifier
+            except Exception:
+                pass
+
+            # Attempt 3: diskpart script remove letter
+            try:
+                import tempfile
+                clean_letter = drive_letter.rstrip(":")
+                script_content = f"select volume {clean_letter}\nremove letter={clean_letter}\n"
+                with tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt") as tf:
+                    tf.write(script_content)
+                    script_file = tf.name
+
+                res = subprocess.run(["diskpart", "/s", script_file], capture_output=True, text=True, timeout=15)
+                try:
+                    os.remove(script_file)
+                except Exception:
+                    pass
+
+                if res.returncode == 0 and not os.path.exists(drive_slash):
+                    return True, f"HDD ({drive_letter}) unmounted via diskpart. Safe to unplug, or click Mount to reconnect.", device_identifier
+                elif "Access is denied" in res.stdout or "Access is denied" in res.stderr:
+                    return False, "Unmount failed: Administrator privileges required for diskpart unmount.", None
+            except Exception as e:
+                print(f"[hdd_manager] Windows diskpart eject fallback failed: {e}")
+
+            # Verify unmount success
+            if os.path.exists(drive_slash):
+                return False, f"Unmount failed: Drive {drive_letter} is still mounted or files are in use.", None
+
+            return True, f"HDD ({drive_letter}) unmounted successfully.", device_identifier
 
     except subprocess.TimeoutExpired:
         return False, "Unmount timed out. Try ejecting manually.", None
@@ -548,7 +642,72 @@ def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
                 return False, f"Mount failed: {exc}", None
 
         else:  # Windows
-            return False, "On Windows, replug the drive and click 'Scan HDD' to reconnect.", None
+            if not device_node:
+                return False, "No Windows drive letter or volume GUID available to mount.", None
+
+            drive_letter = ""
+            vol_guid = ""
+
+            if "|" in device_node:
+                parts = device_node.split("|", 1)
+                drive_letter = parts[0].strip()
+                vol_guid = parts[1].strip()
+            elif device_node.startswith("\\\\?\\Volume"):
+                vol_guid = device_node.strip()
+            else:
+                drive_letter = device_node.strip()
+
+            if drive_letter and not drive_letter.endswith(":"):
+                drive_letter = drive_letter.rstrip("\\/") + ":"
+            drive_slash = drive_letter + "\\" if drive_letter else ""
+
+            # Check if drive is already mounted
+            if drive_slash and os.path.exists(drive_slash):
+                return True, f"HDD is already mounted at {drive_slash}.", drive_slash
+
+            # Strategy 1: mountvol drive_letter vol_guid
+            if drive_slash and vol_guid:
+                try:
+                    res = subprocess.run(["mountvol", drive_slash, vol_guid], capture_output=True, text=True, timeout=10)
+                    if res.returncode == 0 and os.path.exists(drive_slash):
+                        return True, f"HDD remounted successfully at {drive_slash}.", drive_slash
+                    elif "Access is denied" in res.stderr or res.returncode == 5:
+                        return False, "Mount failed: Administrator privileges required to reassign drive letters. Please run BackupSync Pro as Administrator.", None
+                except Exception:
+                    pass
+
+            # Strategy 2: diskpart assign letter script
+            if drive_letter:
+                try:
+                    import tempfile
+                    clean_letter = drive_letter.rstrip(":")
+                    if vol_guid:
+                        script_content = f"select volume {vol_guid}\nassign letter={clean_letter}\nonline volume\n"
+                    else:
+                        script_content = f"select volume {clean_letter}\nassign letter={clean_letter}\nonline volume\n"
+
+                    with tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt") as tf:
+                        tf.write(script_content)
+                        script_file = tf.name
+
+                    res = subprocess.run(["diskpart", "/s", script_file], capture_output=True, text=True, timeout=15)
+                    try:
+                        os.remove(script_file)
+                    except Exception:
+                        pass
+
+                    if res.returncode == 0 and drive_slash and os.path.exists(drive_slash):
+                        return True, f"HDD remounted successfully via diskpart at {drive_slash}.", drive_slash
+                    elif "Access is denied" in res.stdout or "Access is denied" in res.stderr:
+                        return False, "Mount failed: Administrator privileges required for diskpart. Please run BackupSync Pro as Administrator.", None
+                except Exception as e:
+                    print(f"[hdd_manager] Windows diskpart mount fallback failed: {e}")
+
+            # Final verification
+            if drive_slash and os.path.exists(drive_slash):
+                return True, f"HDD mounted at {drive_slash}.", drive_slash
+
+            return False, f"Could not remount drive {drive_letter or device_node}. If the drive was physically disconnected, please replug it.", None
 
     except subprocess.TimeoutExpired:
         return False, "Mount timed out. Try replugging the drive.", None
