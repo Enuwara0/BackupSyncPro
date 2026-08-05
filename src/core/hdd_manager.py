@@ -110,9 +110,12 @@ def get_all_connected_hdds() -> List[Tuple[str, str]]:
     """
     connected = []
     for root in _get_candidate_roots():
-        uid = get_native_uuid(root)
-        if uid:
-            connected.append((root, uid))
+        try:
+            uid = get_native_uuid(root)
+            if uid:
+                connected.append((root, uid))
+        except Exception as e:
+            print(f"[hdd_manager] Error scanning drive {root}: {e}")
     return connected
 
 

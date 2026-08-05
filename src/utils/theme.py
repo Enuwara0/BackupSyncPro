@@ -135,6 +135,24 @@ QLabel#titleLabel   {{ color: {c['TEXT']};    font-size: 13px; font-weight: bold
 QLabel#accentLabel  {{ color: {a}; }}
 QLabel#successLabel {{ color: {c['SUCCESS']}; font-size: 16px; }}
 
+/* ── Menus ── */
+QMenu {{
+    background-color: {c['SURFACE2']};
+    color: {c['TEXT']};
+    border: 1px solid {c['BORDER']};
+    border-radius: 6px;
+    padding: 4px;
+}}
+QMenu::item {{
+    background-color: transparent;
+    padding: 6px 24px 6px 12px;
+    border-radius: 4px;
+}}
+QMenu::item:selected {{
+    background-color: {a};
+    color: {c['PRIMARY_FG']};
+}}
+
 /* ── Tabs ── */
 QTabWidget::pane {{
     border: 1px solid {c['BORDER']};
