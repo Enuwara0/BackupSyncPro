@@ -68,16 +68,28 @@ def get_native_uuid(root_path: str) -> Optional[str]:
                 except Exception:
                     pass
         elif SYSTEM == "Windows":
-            # root_path is e.g. "D:\" -> drive_letter "D:"
-            drive_letter = root_path[:2]
+            # Extract drive letter carefully, e.g., "D:\" -> "D:"
+            drive_letter = root_path.strip("\\/")[:2]
+            
+            # Using 'vol' command which is built into cmd.exe and very robust
+            # Output looks like: "Volume Serial Number is 1E4D-8A99"
+            result = subprocess.run(["cmd", "/c", "vol", drive_letter], capture_output=True, text=True)
+            if result.returncode == 0:
+                for line in result.stdout.splitlines():
+                    if "Serial Number is" in line:
+                        return line.split("is")[-1].strip()
+                        
+            # Fallback to wmic just in case
             result = subprocess.run(["wmic", "logicaldisk", "where", f'name="{drive_letter}"', "get", "VolumeSerialNumber"], capture_output=True, text=True)
             if result.returncode == 0:
                 lines = [line.strip() for line in result.stdout.splitlines() if line.strip()]
                 if len(lines) > 1:
                     return lines[1]
+                    
         elif SYSTEM == "Linux":
             dev_node = get_device_node(root_path)
             if dev_node:
+                # lsblk is highly reliable on Linux
                 result = subprocess.run(["lsblk", "-no", "UUID", dev_node], capture_output=True, text=True)
                 if result.returncode == 0 and result.stdout.strip():
                     return result.stdout.strip()
