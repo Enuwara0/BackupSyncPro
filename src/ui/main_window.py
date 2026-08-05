@@ -220,7 +220,7 @@ class MainWindow(QMainWindow):
 
         self.log_box = QTextEdit()
         self.log_box.setReadOnly(True)
-        self.log_box.setFont(QFont("Menlo, Consolas, monospace", 11))
+        self.log_box.setFont(QFont("Courier New", 11))
         log_layout.addWidget(self.log_box)
         
         root.addWidget(self.log_container)

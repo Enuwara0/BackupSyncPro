@@ -33,9 +33,10 @@ def resource_path(relative_path: str) -> str:
         base_path = sys._MEIPASS  # type: ignore[attr-defined]
     except AttributeError:
         # __file__ → .../BackupSyncPro/src/tray_icon.py
+        # dirname  → .../BackupSyncPro/src/utils
         # dirname  → .../BackupSyncPro/src
         # dirname  → .../BackupSyncPro          ← project root
-        base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        base_path = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     return os.path.join(base_path, relative_path)
 
 

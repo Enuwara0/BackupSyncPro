@@ -24,53 +24,30 @@ SYSTEM = platform.system()
 
 
 def _get_candidate_roots() -> List[str]:
-    """Return all currently mounted removable-drive root paths."""
+    """Return all currently mounted removable-drive root paths using psutil."""
     roots = []
-
-    if SYSTEM == "Darwin":  # macOS
-        volumes = "/Volumes"
-        try:
-            for vol in os.listdir(volumes):
-                path = os.path.join(volumes, vol)
-                if os.path.isdir(path) and vol not in ("Macintosh HD",):
-                    roots.append(path)
-        except PermissionError:
-            pass
-
-    elif SYSTEM == "Linux":
-        # Common mount points for removable media
-        for base in ("/media", "/mnt"):
-            if not os.path.isdir(base):
+    try:
+        import psutil
+        # all=False excludes loopbacks and virtual filesystems
+        for part in psutil.disk_partitions(all=False):
+            if not part.mountpoint:
                 continue
-            try:
-                for user_or_dev in os.listdir(base):
-                    sub = os.path.join(base, user_or_dev)
-                    if os.path.isdir(sub):
-                        # Could be /media/<user>/<disk> or /mnt/<disk>
-                        inner = os.listdir(sub)
-                        if inner:
-                            for disk in inner:
-                                roots.append(os.path.join(sub, disk))
-                        else:
-                            roots.append(sub)
-            except PermissionError:
-                pass
 
-    else:  # Windows
-        import string
-        import ctypes
-        # GetDriveType constants: 2 = DRIVE_REMOVABLE, 3 = DRIVE_FIXED
-        DRIVE_REMOVABLE = 2
-        DRIVE_CDROM = 5
-        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
-        for letter in string.ascii_uppercase:
-            if bitmask & 1:
-                drive = f"{letter}:\\"
-                # Only include removable drives (skip C: and fixed drives)
-                drive_type = ctypes.windll.kernel32.GetDriveTypeW(drive)
-                if drive_type == DRIVE_REMOVABLE:
-                    roots.append(drive)
-            bitmask >>= 1
+            if SYSTEM == "Windows":
+                # Ensure we only grab removable drives, skipping fixed disks like C:
+                if "removable" in part.opts.lower():
+                    roots.append(part.mountpoint)
+            else:
+                # Unix (macOS / Linux): filter out root and system mountpoints
+                mp = part.mountpoint
+                if mp in ["/", "/boot", "/home", "/System/Volumes/Data"] or mp.startswith("/private"):
+                    continue
+                if SYSTEM == "Darwin" and mp == "/Volumes/Macintosh HD":
+                    continue
+                # Common removable paths: /Volumes/... or /media/... or /run/media/...
+                roots.append(mp)
+    except Exception as e:
+        print(f"Error scanning partitions: {e}")
 
     return roots
 

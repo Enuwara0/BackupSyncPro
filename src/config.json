@@ -1,37 +1,7 @@
 {
-  "active_hdd_id": "1C1E793E-33FD-3BAE-8F05-1FF362DB2787",
+  "active_hdd_id": "BE238794-00EE-44B6-BC24-5F80639208DC",
   "theme": "light",
   "hdds": {
-    "default": {
-      "hdd_label": "My Portable HDD",
-      "include_paths": [
-        "/Users/emith/Documents/Dev/ideaforworkspace/mac"
-      ],
-      "dest_subfolder": "Backup_Workspace",
-      "exclude_dirs": [
-        "00_Scratchpad",
-        "node_modules",
-        ".git",
-        ".pio",
-        "build",
-        "dist",
-        "__pycache__"
-      ],
-      "schedule_type": "none",
-      "schedule_hour": 2,
-      "schedule_minute": 0,
-      "schedule_weekday": 0,
-      "ask_before_backup": true,
-      "auto_eject_after_backup": false,
-      "auto_eject_delay_minutes": 2,
-      "auto_eject_headless": true,
-      "last_backup_time": "",
-      "last_backup_files": 0,
-      "last_backup_size": "",
-      "last_backup_duration": "",
-      "enable_backup": true,
-      "enable_eject_mount": true
-    },
     "A61E19C0-80C2-33ED-9971-C849FD63F925": {
       "hdd_label": "pen",
       "include_paths": [
@@ -95,6 +65,37 @@
       "last_device_node": "/dev/disk3s2",
       "idle_auto_eject": true,
       "idle_timeout_minutes": 5
+    },
+    "BE238794-00EE-44B6-BC24-5F80639208DC": {
+      "hdd_label": "500",
+      "include_paths": [
+        "/Users/emith/Documents/Dev/ideaforworkspace/mac"
+      ],
+      "dest_subfolder": "Backup_Workspace",
+      "exclude_dirs": [
+        "00_Scratchpad",
+        "node_modules",
+        ".git",
+        ".pio",
+        "build",
+        "dist",
+        "__pycache__"
+      ],
+      "schedule_type": "none",
+      "schedule_hour": 2,
+      "schedule_minute": 0,
+      "schedule_weekday": 0,
+      "ask_before_backup": true,
+      "auto_eject_after_backup": false,
+      "auto_eject_delay_minutes": 2,
+      "auto_eject_headless": true,
+      "last_backup_time": "",
+      "last_backup_files": 0,
+      "last_backup_size": "",
+      "last_backup_duration": "",
+      "enable_backup": true,
+      "enable_eject_mount": true,
+      "last_device_node": "/dev/disk4s1"
     }
   }
 }
