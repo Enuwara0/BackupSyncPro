@@ -421,24 +421,28 @@ def get_device_node(root_path: str) -> Optional[str]:
 
 
 def _get_win_pnp_device_id(drive_letter: str) -> Optional[str]:
-    """Get the Windows PNP Device InstanceId for a given drive letter (e.g. 'D')."""
+    """Get the Windows PNP Device InstanceId using robust CIM/WMI traversal."""
     if not drive_letter:
         return None
     try:
-        clean_letter = drive_letter.rstrip(":\\/")
+        clean_letter = drive_letter.rstrip(":\\/") + ":"
+        # Trace: LogicalDisk -> DiskPartition -> DiskDrive -> PNPDeviceID
         ps_cmd = (
-            f"$p = Get-Partition -DriveLetter '{clean_letter}' -ErrorAction SilentlyContinue; "
-            f"if ($p) {{ $d = Get-Disk -Number $p.DiskNumber -ErrorAction SilentlyContinue; "
-            f"if ($d) {{ if ($d.PnpDeviceID) {{ $d.PnpDeviceID }} else {{ (Get-PnpDevice | Where-Object {{ $_.FriendlyName -eq $d.FriendlyName }} | Select-Object -First 1).InstanceId }} }} }}"
+            f"Get-CimInstance -ClassName Win32_LogicalDisk -Filter \"DeviceID='{clean_letter}'\" | "
+            f"Get-CimAssociatedInstance -ResultClass Win32_DiskPartition | "
+            f"Get-CimAssociatedInstance -ResultClass Win32_DiskDrive | "
+            f"Select-Object -ExpandProperty PNPDeviceID"
         )
         res = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
             capture_output=True, text=True, timeout=10
         )
-        if res.returncode == 0 and res.stdout.strip():
-            return res.stdout.strip()
-    except Exception:
-        pass
+        out = res.stdout.strip()
+        if res.returncode == 0 and out:
+            # If multiple lines return, grab the first valid ID
+            return out.splitlines()[0].strip()
+    except Exception as e:
+        print(f"[hdd_manager] CIM/WMI PnP ID resolution failed: {e}")
     return None
 
 
