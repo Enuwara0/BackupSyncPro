@@ -420,6 +420,28 @@ def get_device_node(root_path: str) -> Optional[str]:
     return None
 
 
+def _get_win_pnp_device_id(drive_letter: str) -> Optional[str]:
+    """Get the Windows PNP Device InstanceId for a given drive letter (e.g. 'D')."""
+    if not drive_letter:
+        return None
+    try:
+        clean_letter = drive_letter.rstrip(":\\/")
+        ps_cmd = (
+            f"$p = Get-Partition -DriveLetter '{clean_letter}' -ErrorAction SilentlyContinue; "
+            f"if ($p) {{ $d = Get-Disk -Number $p.DiskNumber -ErrorAction SilentlyContinue; "
+            f"if ($d) {{ if ($d.PnpDeviceID) {{ $d.PnpDeviceID }} else {{ (Get-PnpDevice | Where-Object {{ $_.FriendlyName -eq $d.FriendlyName }} | Select-Object -First 1).InstanceId }} }} }}"
+        )
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+            capture_output=True, text=True, timeout=10
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            return res.stdout.strip()
+    except Exception:
+        pass
+    return None
+
+
 def _get_win_volume_guid(drive_letter: str) -> Optional[str]:
     """Get Windows Volume GUID (e.g. \\?\\Volume{12345678-1234-1234-1234-123456789abc}\\) for a drive letter."""
     if not drive_letter:
@@ -572,11 +594,28 @@ def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
                 drive_letter = drive_letter.rstrip("\\/") + ":"
             drive_slash = drive_letter + "\\" if drive_letter else root_path
 
-            # Store Volume GUID & drive letter for remounting
+            pnp_id = _get_win_pnp_device_id(drive_letter)
             vol_guid = _get_win_volume_guid(drive_letter)
-            device_identifier = f"{drive_letter}|{vol_guid}" if (drive_letter and vol_guid) else (device or drive_letter)
+            device_identifier = f"PNP|{drive_letter}|{pnp_id or ''}|{vol_guid or ''}"
 
-            # Attempt 1: mountvol drive /P (Dismount volume & turn off / remove mount point)
+            # Attempt 1: Disable-PnpDevice (Hardware spin-down and safe ejection)
+            if pnp_id:
+                try:
+                    ps_cmd = f"Disable-PnpDevice -InstanceId '{pnp_id}' -Confirm:$false"
+                    res = subprocess.run(
+                        ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                        capture_output=True, text=True, timeout=15
+                    )
+                    out = (res.stdout + res.stderr).lower()
+                    if "access is denied" in out or "requires elevation" in out or "permissiondenied" in out:
+                        return False, "Administrative privileges required. Please restart BackupSync Pro as Administrator to enable hardware-level mount/eject on Windows.", None
+
+                    if res.returncode == 0 and not os.path.exists(drive_slash):
+                        return True, f"HDD ({drive_letter}) safely powered down and ejected.", device_identifier
+                except Exception as pe:
+                    print(f"[hdd_manager] Disable-PnpDevice failed: {pe}")
+
+            # Fallback 1: mountvol drive /P
             try:
                 res = subprocess.run(["mountvol", drive_slash, "/P"], capture_output=True, text=True, timeout=10)
                 if res.returncode == 0 and not os.path.exists(drive_slash):
@@ -584,7 +623,7 @@ def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
             except Exception:
                 pass
 
-            # Attempt 2: mountvol drive /D (Dismount volume & remove drive letter assignment)
+            # Fallback 2: mountvol drive /D
             try:
                 res = subprocess.run(["mountvol", drive_slash, "/D"], capture_output=True, text=True, timeout=10)
                 if res.returncode == 0 and not os.path.exists(drive_slash):
@@ -592,7 +631,7 @@ def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
             except Exception:
                 pass
 
-            # Attempt 3: diskpart script remove letter (with automatic WinError 740 elevation handling)
+            # Fallback 3: diskpart script remove letter
             clean_letter = drive_letter.rstrip(":")
             script_content = f"select volume {clean_letter}\nremove letter={clean_letter}\n"
             ok_dp, msg_dp = _run_diskpart_script(script_content)
@@ -681,12 +720,18 @@ def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
 
         else:  # Windows
             if not device_node:
-                return False, "No Windows drive letter or volume GUID available to mount.", None
+                return False, "No Windows drive letter or PNP Device ID available to mount.", None
 
             drive_letter = ""
+            pnp_id = ""
             vol_guid = ""
 
-            if "|" in device_node:
+            if device_node.startswith("PNP|"):
+                parts = device_node.split("|")
+                if len(parts) >= 2: drive_letter = parts[1].strip()
+                if len(parts) >= 3: pnp_id = parts[2].strip()
+                if len(parts) >= 4: vol_guid = parts[3].strip()
+            elif "|" in device_node:
                 parts = device_node.split("|", 1)
                 drive_letter = parts[0].strip()
                 vol_guid = parts[1].strip()
@@ -703,18 +748,36 @@ def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
             if drive_slash and os.path.exists(drive_slash):
                 return True, f"HDD is already mounted at {drive_slash}.", drive_slash
 
-            # Strategy 1: mountvol drive_letter vol_guid
+            # Strategy 1: Enable-PnpDevice (Hardware spin-up and auto-mount)
+            if pnp_id:
+                try:
+                    ps_cmd = f"Enable-PnpDevice -InstanceId '{pnp_id}' -Confirm:$false"
+                    res = subprocess.run(
+                        ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+                        capture_output=True, text=True, timeout=20
+                    )
+                    out = (res.stdout + res.stderr).lower()
+                    if "access is denied" in out or "requires elevation" in out or "permissiondenied" in out:
+                        return False, "Administrative privileges required. Please restart BackupSync Pro as Administrator to enable hardware-level mount/eject on Windows.", None
+
+                    import time
+                    time.sleep(2)  # Allow Windows to re-enumerate disk and volume
+
+                    if drive_slash and os.path.exists(drive_slash):
+                        return True, f"HDD powered up and remounted successfully at {drive_slash}.", drive_slash
+                except Exception as pe:
+                    print(f"[hdd_manager] Enable-PnpDevice failed: {pe}")
+
+            # Strategy 2: mountvol drive_letter vol_guid fallback
             if drive_slash and vol_guid:
                 try:
                     res = subprocess.run(["mountvol", drive_slash, vol_guid], capture_output=True, text=True, timeout=10)
                     if res.returncode == 0 and os.path.exists(drive_slash):
                         return True, f"HDD remounted successfully at {drive_slash}.", drive_slash
-                    elif "Access is denied" in res.stderr or res.returncode == 5:
-                        pass
                 except Exception:
                     pass
 
-            # Strategy 2: diskpart assign letter script (with automatic WinError 740 elevation handling)
+            # Strategy 3: diskpart assign letter script fallback
             if drive_letter:
                 clean_letter = drive_letter.rstrip(":")
                 if vol_guid:
@@ -730,7 +793,7 @@ def mount_hdd(device_node: str) -> Tuple[bool, str, Optional[str]]:
             if drive_slash and os.path.exists(drive_slash):
                 return True, f"HDD mounted at {drive_slash}.", drive_slash
 
-            return False, f"Remount failed: Could not reassign drive letter {drive_letter or device_node}. Administrator privileges may be required.", None
+            return False, "Administrative privileges required. Please restart BackupSync Pro as Administrator to enable hardware-level mount/eject on Windows.", None
 
     except subprocess.TimeoutExpired:
         return False, "Mount timed out. Try replugging the drive.", None
