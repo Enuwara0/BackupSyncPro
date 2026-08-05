@@ -337,25 +337,30 @@ QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: 
 QScrollArea {{ border: none; background: transparent; }}
 
 /* ── Named Containers (Cards) ── */
-QFrame#card, QFrame#card_cyan, QFrame#card_orange, QFrame#card_gray {{
+/* Shared base — all card variants inherit these */
+QFrame#card_cyan, QFrame#card_orange, QFrame#card_gray {{
     background-color: {c['SURFACE']};
     border-radius: 8px;
-    padding: 16px;
-    margin-bottom: 8px;
+    margin: 0px;
+    min-height: 100px;
 }}
+/* Individual borders per state */
 QFrame#card {{
+    background-color: {c['SURFACE']};
     border: 1px solid {c['BORDER']};
+    border-radius: 8px;
+    margin: 0px;
+    min-height: 100px;
 }}
 QFrame#card_cyan {{
     border: 1px solid {c['ACCENT']};
-    /* Optional glowing effect for cyan */
 }}
 QFrame#card_orange {{
     border: 1px solid {c['WARNING']};
 }}
 QFrame#card_gray {{
     border: 1px solid {c['BTN_BORDER']};
-    opacity: 0.7;
+    background-color: {c['BG']};
 }}
 QFrame#chipArea {{
     background-color: {c['SURFACE']};

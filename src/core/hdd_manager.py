@@ -16,6 +16,7 @@ import os
 import platform
 import subprocess
 import uuid
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 
@@ -23,31 +24,36 @@ IDENTITY_FILENAME = ".backup_identity.json"
 SYSTEM = platform.system()
 
 
+def _normalize_path(p: str) -> str:
+    """Normalize a path string to use the OS-correct separator and resolve it."""
+    return str(Path(p).resolve()) if p else ""
+
+
 def _get_candidate_roots() -> List[str]:
     """Return all currently mounted removable-drive root paths using psutil."""
     roots = []
     try:
         import psutil
-        # all=False excludes loopbacks and virtual filesystems
         for part in psutil.disk_partitions(all=False):
             if not part.mountpoint:
                 continue
 
             if SYSTEM == "Windows":
-                # Ensure we only grab removable drives, skipping fixed disks like C:
+                # Only include drives flagged as removable by the OS
                 if "removable" in part.opts.lower():
-                    roots.append(part.mountpoint)
+                    # Use str(Path()) to normalize Windows backslashes
+                    roots.append(str(Path(part.mountpoint)))
             else:
-                # Unix (macOS / Linux): filter out root and system mountpoints
                 mp = part.mountpoint
-                if mp in ["/", "/boot", "/home", "/System/Volumes/Data"] or mp.startswith("/private"):
+                # Skip system mounts
+                system_mounts = {"/", "/boot", "/home", "/System/Volumes/Data"}
+                if mp in system_mounts or mp.startswith("/private"):
                     continue
                 if SYSTEM == "Darwin" and mp == "/Volumes/Macintosh HD":
                     continue
-                # Common removable paths: /Volumes/... or /media/... or /run/media/...
-                roots.append(mp)
+                roots.append(str(Path(mp)))
     except Exception as e:
-        print(f"Error scanning partitions: {e}")
+        print(f"[hdd_manager] Error scanning partitions: {e}")
 
     return roots
 
@@ -183,29 +189,47 @@ def get_device_node(root_path: str) -> Optional[str]:
     """
     try:
         if SYSTEM == "Darwin":
-            result = subprocess.run(
-                ["diskutil", "info", "-plist", root_path],
-                capture_output=True, text=True, timeout=10
-            )
-            if result.returncode == 0:
-                # Parse plist to get DeviceNode
-                import plistlib
-                info = plistlib.loads(result.stdout.encode())
-                return info.get("DeviceNode")
+            try:
+                result = subprocess.run(
+                    ["diskutil", "info", "-plist", root_path],
+                    capture_output=True, text=True, timeout=10
+                )
+                if result.returncode == 0:
+                    import plistlib
+                    info = plistlib.loads(result.stdout.encode())
+                    return info.get("DeviceNode")
+            except Exception as e:
+                print(f"[hdd_manager] diskutil failed: {e}")
 
         elif SYSTEM == "Linux":
-            result = subprocess.run(
-                ["findmnt", "-n", "-o", "SOURCE", root_path],
-                capture_output=True, text=True, timeout=10
-            )
-            device = result.stdout.strip()
-            return device or None
+            try:
+                result = subprocess.run(
+                    ["findmnt", "-n", "-o", "SOURCE", root_path],
+                    capture_output=True, text=True, timeout=10
+                )
+                if result.returncode == 0 and result.stdout.strip():
+                    return result.stdout.strip()
+            except Exception as e:
+                print(f"[hdd_manager] findmnt failed: {e}")
+                
+            try:
+                # Fallback to lsblk
+                result = subprocess.run(["lsblk", "-no", "NAME,MOUNTPOINT"], capture_output=True, text=True, timeout=10)
+                if result.returncode == 0:
+                    for line in result.stdout.splitlines():
+                        parts = line.split()
+                        if len(parts) >= 2 and parts[1] == root_path:
+                            return f"/dev/{parts[0]}"
+            except Exception as e:
+                print(f"[hdd_manager] lsblk fallback failed: {e}")
 
         else:  # Windows — drive letter is the "device"
             return root_path.rstrip("\\/")
 
-    except Exception:
-        return None
+    except Exception as e:
+        print(f"[hdd_manager] Critical failure in get_device_node: {e}")
+        
+    return None
 
 
 def eject_hdd(root_path: str) -> Tuple[bool, str, Optional[str]]:
