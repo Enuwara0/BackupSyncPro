@@ -80,7 +80,7 @@ class SettingsDialog(QDialog):
             ("🕐 Schedule", self._build_schedule_page()),
             ("🎛 General", self._build_general_page()),
             ("⚡ Automations", self._build_automations_page()),
-            ("🔋 Power", self._build_power_page()),
+            ("🔋 Power (APM)", self._build_power_page()),
             ("🛑 System Reset", self._build_danger_page())
         ]
         
@@ -141,7 +141,7 @@ class SettingsDialog(QDialog):
             btn.setChecked(i == index)
         self.stack.setCurrentIndex(index)
 
-    # ── Page Builders ─────────────────────────────────────────────
+    # ── Page Builders ──────────────────────────────────────────
 
     def _build_backup_page(self) -> QWidget:
         w = QWidget()
@@ -149,66 +149,83 @@ class SettingsDialog(QDialog):
         lay.setSpacing(16)
         lay.setContentsMargins(24, 24, 24, 24)
 
-        lay.addWidget(self._section("HDD Friendly Name"))
+        # Drive Label
+        lay.addWidget(self._section("Drive Profile"))
+        
+        lbl_row = QHBoxLayout()
+        lbl_text = QLabel("Name / Label:")
+        lbl_text.setObjectName("subtextLabel")
+        lbl_row.addWidget(lbl_text)
+        
         self.hdd_label_edit = QLineEdit(self.active_profile.get("hdd_label", "My Portable HDD"))
-        lay.addWidget(self.hdd_label_edit)
+        self.hdd_label_edit.setMinimumHeight(32)
+        lbl_row.addWidget(self.hdd_label_edit)
+        lay.addLayout(lbl_row)
 
-        lay.addSpacing(16)
-        lay.addWidget(self._section("Include Paths (What to backup)"))
-        self.include_area = PathChipArea()
+        lay.addSpacing(12)
+        lay.addWidget(self._section("Include Paths (Folders / Files to Back Up)"))
+
+        self.include_area = PathChipArea(self)
         self.include_area.set_paths(self.active_profile.get("include_paths", []))
         lay.addWidget(self.include_area)
-        
+
+        # Quick Add Row
         inc_row = QHBoxLayout()
         self.new_include = QLineEdit()
-        self.new_include.setPlaceholderText("Type path or Browse...")
-        self.new_include.returnPressed.connect(self._add_include)
-        inc_row.addWidget(self.new_include)
+        self.new_include.setPlaceholderText("Enter folder or file path to include…")
+        self.new_include.setMinimumHeight(32)
         
+        browse_dir_btn = QPushButton("📁 Folder")
+        browse_dir_btn.setMinimumHeight(32)
+        browse_dir_btn.clicked.connect(lambda: self._browse_add_path(self.new_include, is_dir=True))
+
+        browse_file_btn = QPushButton("📄 File")
+        browse_file_btn.setMinimumHeight(32)
+        browse_file_btn.clicked.connect(lambda: self._browse_add_path(self.new_include, is_dir=False))
+
         add_inc_btn = QPushButton("＋ Add")
+        add_inc_btn.setObjectName("primary")
+        add_inc_btn.setMinimumHeight(32)
         add_inc_btn.clicked.connect(self._add_include)
+
+        inc_row.addWidget(self.new_include, 1)
+        inc_row.addWidget(browse_dir_btn)
+        inc_row.addWidget(browse_file_btn)
         inc_row.addWidget(add_inc_btn)
-        
-        browse_inc_dir = QPushButton("📂 Folder")
-        browse_inc_dir.clicked.connect(lambda: self._browse_add_path(self.new_include, True))
-        inc_row.addWidget(browse_inc_dir)
-        
-        browse_inc_file = QPushButton("📄 File")
-        browse_inc_file.clicked.connect(lambda: self._browse_add_path(self.new_include, False))
-        inc_row.addWidget(browse_inc_file)
-        
         lay.addLayout(inc_row)
 
-        lay.addSpacing(16)
-        lay.addWidget(self._section("HDD Destination Sub-folder"))
-        self.dest_edit = QLineEdit(self.active_profile.get("dest_subfolder", "Backup_Workspace"))
-        lay.addWidget(self.dest_edit)
+        lay.addSpacing(12)
+        lay.addWidget(self._section("Destination Subfolder on Drive"))
 
-        lay.addSpacing(16)
-        lay.addWidget(self._section("Exclude Paths (What to ignore)"))
-        self.exclude_area = PathChipArea()
+        dest_row = QHBoxLayout()
+        dest_lbl = QLabel("Backup folder:")
+        dest_lbl.setObjectName("subtextLabel")
+        dest_row.addWidget(dest_lbl)
+        
+        self.dest_edit = QLineEdit(self.active_profile.get("dest_subfolder", "Backup_Workspace"))
+        self.dest_edit.setMinimumHeight(32)
+        dest_row.addWidget(self.dest_edit)
+        lay.addLayout(dest_row)
+
+        lay.addSpacing(12)
+        lay.addWidget(self._section("Exclude Patterns (Folder names to skip)"))
+
+        self.exclude_area = PathChipArea(self)
         self.exclude_area.set_paths(self.active_profile.get("exclude_dirs", []))
         lay.addWidget(self.exclude_area)
 
-        add_ex_row = QHBoxLayout()
+        exc_row = QHBoxLayout()
         self.new_exclude = QLineEdit()
-        self.new_exclude.setPlaceholderText("Type path or Browse...")
-        self.new_exclude.returnPressed.connect(self._add_exclude)
-        add_ex_row.addWidget(self.new_exclude)
-        
-        add_ex_btn = QPushButton("＋ Add")
-        add_ex_btn.clicked.connect(self._add_exclude)
-        add_ex_row.addWidget(add_ex_btn)
-        
-        browse_ex_dir = QPushButton("📂 Folder")
-        browse_ex_dir.clicked.connect(lambda: self._browse_add_path(self.new_exclude, True))
-        add_ex_row.addWidget(browse_ex_dir)
-        
-        browse_ex_file = QPushButton("📄 File")
-        browse_ex_file.clicked.connect(lambda: self._browse_add_path(self.new_exclude, False))
-        add_ex_row.addWidget(browse_ex_file)
-        
-        lay.addLayout(add_ex_row)
+        self.new_exclude.setPlaceholderText("e.g. node_modules, .git, temp…")
+        self.new_exclude.setMinimumHeight(32)
+
+        add_exc_btn = QPushButton("＋ Add Exclude")
+        add_exc_btn.setMinimumHeight(32)
+        add_exc_btn.clicked.connect(self._add_exclude)
+
+        exc_row.addWidget(self.new_exclude, 1)
+        exc_row.addWidget(add_exc_btn)
+        lay.addLayout(exc_row)
 
         lay.addStretch()
         return w
@@ -219,49 +236,68 @@ class SettingsDialog(QDialog):
         lay.setSpacing(16)
         lay.setContentsMargins(24, 24, 24, 24)
 
-        lay.addWidget(self._section("Backup Frequency"))
-        self.schedule_combo = QComboBox()
-        self.schedule_combo.addItems(["⛔  Manual only (no auto-backup)",
-                                      "📅  Daily backup",
-                                      "📆  Weekly backup"])
-        sched = self.active_profile.get("schedule_type", "none")
-        idx = {"none": 0, "daily": 1, "weekly": 2}.get(sched, 0)
-        self.schedule_combo.setCurrentIndex(idx)
-        self.schedule_combo.currentIndexChanged.connect(self._on_schedule_change)
-        lay.addWidget(self.schedule_combo)
+        lay.addWidget(self._section("Automatic Backup Schedule"))
 
-        # Time row
+        # Frequency
+        freq_row = QHBoxLayout()
+        freq_lbl = QLabel("Schedule Frequency:")
+        freq_lbl.setObjectName("subtextLabel")
+        freq_row.addWidget(freq_lbl)
+
+        self.schedule_combo = QComboBox()
+        self.schedule_combo.addItems(["Disabled (Manual only)", "Daily", "Weekly"])
+        self.schedule_combo.setMinimumHeight(32)
+        
+        st = self.active_profile.get("schedule_type", "none")
+        combo_map = {"none": 0, "daily": 1, "weekly": 2}
+        self.schedule_combo.setCurrentIndex(combo_map.get(st, 0))
+        self.schedule_combo.currentIndexChanged.connect(self._on_schedule_change)
+        
+        freq_row.addWidget(self.schedule_combo, 1)
+        lay.addLayout(freq_row)
+
+        # Time
         time_row = QHBoxLayout()
-        time_row.addWidget(QLabel("Backup at time:"))
+        time_lbl = QLabel("Run At Time:")
+        time_lbl.setObjectName("subtextLabel")
+        time_row.addWidget(time_lbl)
+
+        sh = self.active_profile.get("schedule_hour", 2)
+        sm = self.active_profile.get("schedule_minute", 0)
+        
         self.time_edit = QTimeEdit()
+        self.time_edit.setTime(QTime(sh, sm))
         self.time_edit.setDisplayFormat("hh:mm AP")
-        saved_h = self.active_profile.get("schedule_hour", 2)
-        saved_m = self.active_profile.get("schedule_minute", 0)
-        self.time_edit.setTime(QTime(saved_h, saved_m))
-        self.time_edit.setFixedWidth(120)
-        time_row.addWidget(self.time_edit)
-        time_row.addStretch()
+        self.time_edit.setMinimumHeight(32)
+        time_row.addWidget(self.time_edit, 1)
         lay.addLayout(time_row)
 
-        # Weekday row
+        # Day of week
         day_row = QHBoxLayout()
-        day_row.addWidget(QLabel("Day of week:"))
+        day_lbl = QLabel("Day of Week (Weekly only):")
+        day_lbl.setObjectName("subtextLabel")
+        day_row.addWidget(day_lbl)
+
         self.day_combo = QComboBox()
-        self.day_combo.addItems(["Monday", "Tuesday", "Wednesday",
-                                 "Thursday", "Friday", "Saturday", "Sunday"])
-        saved_dow = self.active_profile.get("schedule_weekday", 0)
-        self.day_combo.setCurrentIndex(saved_dow)
-        day_row.addWidget(self.day_combo)
-        day_row.addStretch()
+        self.day_combo.addItems([
+            "Monday", "Tuesday", "Wednesday",
+            "Thursday", "Friday", "Saturday", "Sunday"
+        ])
+        self.day_combo.setCurrentIndex(self.active_profile.get("schedule_weekday", 0))
+        self.day_combo.setMinimumHeight(32)
+        day_row.addWidget(self.day_combo, 1)
         lay.addLayout(day_row)
 
+        # Info text
         self.schedule_info = QLabel("")
         self.schedule_info.setObjectName("subtextLabel")
         self.schedule_info.setWordWrap(True)
         lay.addWidget(self.schedule_info)
 
+        # Initial enable/disable state
+        self._on_schedule_change(self.schedule_combo.currentIndex())
+
         lay.addStretch()
-        self._on_schedule_change(idx)
         return w
 
     def _build_general_page(self) -> QWidget:
@@ -270,33 +306,20 @@ class SettingsDialog(QDialog):
         lay.setSpacing(16)
         lay.setContentsMargins(24, 24, 24, 24)
 
-        lay.addWidget(self._section("Startup Behaviour"))
-        self.startup_check = ToggleSwitch("Launch BackupSync Pro at system startup")
-        self.startup_check.setChecked(scheduler.is_startup_enabled())
-        lay.addWidget(self.startup_check)
-
-        info = QLabel(
-            "When enabled, the app will run a silent backup automatically "
-            "each time you log in (no window will open unless an error occurs)."
-        )
-        info.setObjectName("subtextLabel")
-        info.setWordWrap(True)
-        info.setMinimumHeight(35)
-        lay.addWidget(info)
-
-        lay.addSpacing(16)
         lay.addWidget(self._section("Appearance"))
         
         theme_row = QHBoxLayout()
-        theme_lbl = QLabel("Theme Selection:")
-        theme_lbl.setObjectName("titleLabel")
+        theme_lbl = QLabel("App Theme:")
+        theme_lbl.setObjectName("subtextLabel")
+        theme_row.addWidget(theme_lbl)
+
         self.theme_combo = QComboBox()
         self.theme_combo.addItems(["Dark", "Light"])
-        self.theme_combo.setCurrentText("Light" if self.cfg.get("theme", "dark") == "light" else "Dark")
+        self.theme_combo.setMinimumHeight(32)
+        current = self.cfg.get("theme", "dark").title()
+        self.theme_combo.setCurrentText(current if current in ["Dark", "Light"] else "Dark")
         self.theme_combo.currentTextChanged.connect(self._on_theme_changed)
-        
-        theme_row.addWidget(theme_lbl)
-        theme_row.addWidget(self.theme_combo)
+        theme_row.addWidget(self.theme_combo, 1)
         theme_row.addStretch()
         lay.addLayout(theme_row)
 
@@ -306,10 +329,6 @@ class SettingsDialog(QDialog):
         self.enable_backup_check = ToggleSwitch("Enable Backup capabilities for this drive")
         self.enable_backup_check.setChecked(self.active_profile.get("enable_backup", True))
         lay.addWidget(self.enable_backup_check)
-        
-        self.enable_eject_check = ToggleSwitch("Enable Eject/Mount capabilities for this drive")
-        self.enable_eject_check.setChecked(self.active_profile.get("enable_eject_mount", True))
-        lay.addWidget(self.enable_eject_check)
 
         lay.addStretch()
         return w
@@ -331,53 +350,6 @@ class SettingsDialog(QDialog):
         self.ask_check.setChecked(self.active_profile.get("ask_before_backup", True))
         lay.addWidget(self.ask_check)
 
-        lay.addSpacing(16)
-        lay.addWidget(self._section("Auto-Eject After Backup"))
-
-        self.eject_check = ToggleSwitch("Automatically eject HDD after backup")
-        self.eject_check.setChecked(self.active_profile.get("auto_eject_after_backup", False))
-        self.eject_check.toggled.connect(self._on_eject_toggle)
-        self.eject_check.setToolTip("Safely unmounts the drive after a manual backup completes.")
-        lay.addWidget(self.eject_check)
-
-        # Indented container
-        indent_w = QWidget()
-        indent_lay = QVBoxLayout(indent_w)
-        indent_lay.setContentsMargins(24, 0, 0, 0)
-        indent_lay.setSpacing(12)
-
-        delay_row = QHBoxLayout()
-        self.delay_lbl = QLabel("Wait before ejecting:")
-        self.delay_lbl.setObjectName("subtextLabel")
-        delay_row.addWidget(self.delay_lbl)
-
-        self.eject_delay_spin = QSpinBox()
-        self.eject_delay_spin.setRange(0, 60)
-        self.eject_delay_spin.setValue(self.active_profile.get("auto_eject_delay_minutes", 2))
-        self.eject_delay_spin.setSuffix(" minutes  (0 = immediate)")
-        self.eject_delay_spin.setMinimumHeight(28)
-        self.eject_delay_spin.setFixedWidth(220)
-        delay_row.addWidget(self.eject_delay_spin)
-        delay_row.addStretch()
-        indent_lay.addLayout(delay_row)
-
-        self.eject_headless_check = ToggleSwitch("Apply auto-eject when backing up in headless mode")
-        self.eject_headless_check.setChecked(self.active_profile.get("auto_eject_headless", True))
-        self.eject_headless_check.setToolTip("Allows the app to auto-eject the drive after scheduled background backups finish.")
-        indent_lay.addWidget(self.eject_headless_check)
-        
-        lay.addWidget(indent_w)
-
-        eject_info = QLabel(
-            "After ejecting you can safely unplug the drive. "
-            "Click 'Scan HDD' to reconnect when you plug it back in."
-        )
-        eject_info.setObjectName("subtextLabel")
-        eject_info.setWordWrap(True)
-        eject_info.setMinimumHeight(35)
-        lay.addWidget(eject_info)
-
-        self._on_eject_toggle(self.eject_check.isChecked())
         lay.addStretch()
         return w
 
@@ -387,37 +359,16 @@ class SettingsDialog(QDialog):
         lay.setSpacing(16)
         lay.setContentsMargins(24, 24, 24, 24)
 
-        lay.addWidget(self._section("Smart Power Management"))
+        lay.addWidget(self._section("Zero-Touch APM Power Management"))
         
-        self.idle_eject_check = ToggleSwitch("Auto-eject HDD when system is idle")
-        self.idle_eject_check.setChecked(self.active_profile.get("idle_auto_eject", False))
-        self.idle_eject_check.toggled.connect(self._on_idle_toggle)
-        self.idle_eject_check.setToolTip("Ejects the drive if the system is idle, preventing unnecessary disk spin.")
-        lay.addWidget(self.idle_eject_check)
-
-        # Indented container
-        indent_w = QWidget()
-        indent_lay = QVBoxLayout(indent_w)
-        indent_lay.setContentsMargins(24, 0, 0, 0)
-        indent_lay.setSpacing(12)
-
-        idle_row = QHBoxLayout()
-        self.idle_lbl = QLabel("System idle timeout:")
-        self.idle_lbl.setObjectName("subtextLabel")
-        idle_row.addWidget(self.idle_lbl)
-
-        self.idle_spin = QSpinBox()
-        self.idle_spin.setRange(5, 240)
-        self.idle_spin.setValue(self.active_profile.get("idle_timeout_minutes", 30))
-        self.idle_spin.setSuffix(" minutes")
-        self.idle_spin.setMinimumHeight(28)
-        self.idle_spin.setFixedWidth(220)
-        idle_row.addWidget(self.idle_spin)
-        idle_row.addStretch()
-        indent_lay.addLayout(idle_row)
-        
-        lay.addWidget(indent_w)
-        self._on_idle_toggle(self.idle_eject_check.isChecked())
+        info = QLabel(
+            "BackupSync Pro relies on native drive APM (Advanced Power Management) firmware.\n\n"
+            "The background monitoring engine runs in a completely passive mode without reading or polling files, "
+            "allowing your external drive to spin down and sleep naturally when idle."
+        )
+        info.setObjectName("subtextLabel")
+        info.setWordWrap(True)
+        lay.addWidget(info)
 
         lay.addStretch()
         return w
@@ -446,15 +397,6 @@ class SettingsDialog(QDialog):
         return w
 
     # ── Logic ──────────────────────────────────────────────────
-
-    def _on_eject_toggle(self, enabled: bool):
-        self.delay_lbl.setEnabled(enabled)
-        self.eject_delay_spin.setEnabled(enabled)
-        self.eject_headless_check.setEnabled(enabled)
-        
-    def _on_idle_toggle(self, enabled: bool):
-        self.idle_lbl.setEnabled(enabled)
-        self.idle_spin.setEnabled(enabled)
 
     def _section(self, text: str) -> QLabel:
         lbl = QLabel(text)
@@ -493,7 +435,6 @@ class SettingsDialog(QDialog):
 
     def _clear_all(self):
         scheduler.remove_all()
-        self.startup_check.setChecked(False)
         QMessageBox.information(self, "Done", "All schedules and startup entries removed.")
 
     def _save(self):
@@ -514,16 +455,8 @@ class SettingsDialog(QDialog):
         self.active_profile["schedule_weekday"] = dow
 
         # System tab items
-        startup = self.startup_check.isChecked()
-        self.active_profile["ask_before_backup"]        = self.ask_check.isChecked()
-        self.active_profile["auto_eject_after_backup"]  = self.eject_check.isChecked()
-        self.active_profile["auto_eject_delay_minutes"] = self.eject_delay_spin.value()
-        self.active_profile["auto_eject_headless"]      = self.eject_headless_check.isChecked()
-        self.active_profile["idle_auto_eject"]          = self.idle_eject_check.isChecked()
-        self.active_profile["idle_timeout_minutes"]     = self.idle_spin.value()
-        
-        self.active_profile["enable_backup"]      = self.enable_backup_check.isChecked()
-        self.active_profile["enable_eject_mount"] = self.enable_eject_check.isChecked()
+        self.active_profile["ask_before_backup"] = self.ask_check.isChecked()
+        self.active_profile["enable_backup"]     = self.enable_backup_check.isChecked()
 
         config.save(self.cfg)
 

@@ -48,10 +48,6 @@ def _default_hdd_profile():
         "schedule_minute": 0,
         "schedule_weekday": 0,     # 0=Mon … 6=Sun
         "ask_before_backup": True, # Dry run and confirm before manual backup
-        # Auto-eject
-        "auto_eject_after_backup": False,
-        "auto_eject_delay_minutes": 2,  # Minutes to wait before ejecting
-        "auto_eject_headless": True,    # Also eject after scheduled backups
         # History
         "last_backup_time": "",         # ISO timestamp of last successful backup
         "last_backup_files": 0,         # File count from last backup
@@ -59,7 +55,6 @@ def _default_hdd_profile():
         "last_backup_duration": "",     # Duration of last backup
         # Feature Toggles
         "enable_backup": True,
-        "enable_eject_mount": True,
     }
 
 DEFAULT_CONFIG = {
