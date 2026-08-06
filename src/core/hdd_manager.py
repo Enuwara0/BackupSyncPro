@@ -12,8 +12,11 @@ import json
 import os
 import platform
 import subprocess
+import time
+import psutil
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
+from PyQt6.QtCore import QThread, pyqtSignal
 
 IDENTITY_FILENAME = ".backup_identity.json"
 SYSTEM = platform.system()
@@ -465,172 +468,20 @@ def _get_win_volume_guid(drive_letter: str) -> Optional[str]:
     return None
 
 
-def _run_diskpart_script(script_content: str) -> Tuple[bool, str]:
-    """
-    Execute a diskpart script file safely on Windows.
-    Handles WinError 740 (Elevation Required) by attempting elevated execution via PowerShell RunAs.
-    Returns (success: bool, output_or_error_msg: str).
-    """
-    import tempfile
-    script_file = ""
-    try:
-        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt") as tf:
-            tf.write(script_content)
-            script_file = tf.name
-
-        # Direct execution attempt
-        try:
-            res = subprocess.run(
-                ["diskpart", "/s", script_file],
-                capture_output=True, text=True, timeout=15
-            )
-            if res.returncode == 0:
-                return True, res.stdout
-            if "Access is denied" not in res.stdout and "Access is denied" not in res.stderr:
-                return False, res.stderr.strip() or res.stdout.strip() or "diskpart execution failed."
-        except OSError as oe:
-            if getattr(oe, 'winerror', 0) != 740 and "elevation" not in str(oe).lower():
-                return False, f"diskpart error: {oe}"
-
-        # UAC Elevation Fallback: Run diskpart elevated using PowerShell Start-Process -Verb RunAs
-        try:
-            ps_cmd = f"Start-Process diskpart -ArgumentList '/s \"{script_file}\"' -Verb RunAs -Wait"
-            res = subprocess.run(
-                ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
-                capture_output=True, text=True, timeout=30
-            )
-            if res.returncode == 0:
-                return True, "Elevated diskpart executed successfully."
-            else:
-                return False, "Administrator elevation prompt was declined or failed."
-        except Exception as pe:
-            return False, f"Elevated execution failed: {pe}"
-
-    except Exception as exc:
-        return False, f"diskpart script execution failed: {exc}"
-    finally:
-        if script_file and os.path.exists(script_file):
-            try:
-                os.remove(script_file)
-            except Exception:
-                pass
-
-
-import time
-import psutil
-from PyQt6.QtCore import QThread, pyqtSignal
-
-
-def spindown_hdd(root_path: str) -> Tuple[bool, str]:
-    """
-    Spin down / unmount the HDD at `root_path` so it enters low-power sleep mode.
-    Returns (success: bool, message: str).
-    """
-    if not root_path:
-        return False, "No drive path specified for spin down."
-
-    device = get_device_node(root_path)
-
-    try:
-        if SYSTEM == "Darwin":
-            result = subprocess.run(
-                ["diskutil", "unmount", root_path],
-                capture_output=True, text=True, timeout=15
-            )
-            if result.returncode == 0:
-                return True, f"HDD at {root_path} unmounted safely (APM spin down active)."
-            else:
-                return False, result.stderr.strip() or "diskutil unmount failed."
-
-        elif SYSTEM == "Linux":
-            target_device = device if (device and device.startswith("/dev/")) else None
-
-            if target_device:
-                try:
-                    result = subprocess.run(
-                        ["udisksctl", "unmount", "-b", target_device],
-                        capture_output=True, text=True, timeout=15
-                    )
-                    if result.returncode == 0:
-                        return True, f"HDD at {root_path} unmounted safely."
-                except Exception:
-                    pass
-
-            try:
-                result = subprocess.run(
-                    ["umount", root_path],
-                    capture_output=True, text=True, timeout=15
-                )
-                if result.returncode == 0:
-                    return True, f"HDD at {root_path} unmounted safely."
-                else:
-                    return False, result.stderr.strip() or "umount failed."
-            except Exception as exc:
-                return False, f"Unmount failed: {exc}"
-
-        else:  # Windows
-            try:
-                drive_letter = str(Path(root_path).drive) if root_path else root_path.rstrip("\\/")
-            except Exception:
-                drive_letter = root_path.rstrip("\\/")
-
-            if drive_letter and not drive_letter.endswith(":"):
-                drive_letter = drive_letter.rstrip("\\/") + ":"
-            drive_slash = drive_letter + "\\" if drive_letter else root_path
-
-            # Attempt 1: mountvol drive /P (Dismount volume & flush cache without UAC)
-            try:
-                res = subprocess.run(["mountvol", drive_slash, "/P"], capture_output=True, text=True, timeout=10)
-                if res.returncode == 0 and not os.path.exists(drive_slash):
-                    return True, f"HDD ({drive_letter}) unmounted and cache flushed. Safe to unplug."
-            except Exception:
-                pass
-
-            # Attempt 2: mountvol drive /D (Dismount volume & remove drive letter)
-            try:
-                res = subprocess.run(["mountvol", drive_slash, "/D"], capture_output=True, text=True, timeout=10)
-                if res.returncode == 0 and not os.path.exists(drive_slash):
-                    return True, f"HDD ({drive_letter}) unmounted and cache flushed. Safe to unplug."
-            except Exception:
-                pass
-
-            if not os.path.exists(drive_slash):
-                return True, f"HDD ({drive_letter}) unmounted safely."
-
-            return False, f"Spin down failed: Drive {drive_letter} is still mounted or files are in use."
-
-    except subprocess.TimeoutExpired:
-        return False, "Spin down timed out."
-    except Exception as exc:
-        return False, f"Spin down failed: {exc}"
-
-
 class StorageActivityMonitor(QThread):
     """
-    Background thread that monitors per-disk I/O activity using psutil.
+    Completely passive background thread that monitors per-disk I/O activity using psutil.
     Emits status_changed(hdd_id, status_label, color_hex).
+    Never performs active filesystem calls (no os.stat, os.path.exists) to allow drive APM firmware to sleep naturally.
     """
     status_changed = pyqtSignal(str, str, str)  # (hdd_id_or_path, status_text, color)
 
-    def __init__(self, root_path: str, hdd_id: str = "", check_interval_sec: int = 4, parent=None):
+    def __init__(self, root_path: str, hdd_id: str = "", check_interval_sec: int = 5, parent=None):
         super().__init__(parent)
         self.root_path = root_path
         self.hdd_id = hdd_id or root_path
         self.check_interval_sec = check_interval_sec
         self._running = True
-        self._spun_down = False
-        self._idle_seconds = 0
-
-    def mark_spun_down(self):
-        """Mark the drive as manually spun down."""
-        self._spun_down = True
-        self.status_changed.emit(self.hdd_id, "Spun Down (Safe to unplug)", "#94A3B8")
-
-    def mark_active(self):
-        """Reset spun down status."""
-        self._spun_down = False
-        self._idle_seconds = 0
-        self.status_changed.emit(self.hdd_id, "Active", "#10B981")
 
     def stop(self):
         """Stop thread execution cleanly."""
@@ -645,29 +496,15 @@ class StorageActivityMonitor(QThread):
             if not self._running:
                 break
 
-            if self._spun_down:
-                continue
-
-            if not os.path.exists(self.root_path):
-                self.status_changed.emit(self.hdd_id, "Disconnected", "#EF4444")
-                continue
-
             current_bytes = self._get_io_bytes()
             if current_bytes is not None and last_bytes is not None:
                 diff = current_bytes - last_bytes
                 last_bytes = current_bytes
 
                 if diff > 0:
-                    self._idle_seconds = 0
                     self.status_changed.emit(self.hdd_id, "Active", "#10B981")
                 else:
-                    self._idle_seconds += self.check_interval_sec
-                    idle_mins = self._idle_seconds // 60
-                    if idle_mins >= 1:
-                        idle_str = f"Idle ({idle_mins} min)"
-                    else:
-                        idle_str = "Idle"
-                    self.status_changed.emit(self.hdd_id, idle_str, "#F59E0B")
+                    self.status_changed.emit(self.hdd_id, "Idle", "#F59E0B")
             else:
                 self.status_changed.emit(self.hdd_id, "Idle", "#F59E0B")
 

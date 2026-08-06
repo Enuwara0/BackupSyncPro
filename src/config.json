@@ -62,7 +62,7 @@
       "last_backup_duration": "",
       "enable_backup": true,
       "enable_eject_mount": true,
-      "last_device_node": "/dev/disk3s2",
+      "last_device_node": "/dev/disk2s2",
       "idle_auto_eject": true,
       "idle_timeout_minutes": 5
     },

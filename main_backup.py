@@ -1672,14 +1672,6 @@ def headless_backup():
             cfg["last_backup_time"] = datetime.datetime.now().isoformat()
             config.save(cfg)
             # Auto-eject if enabled for headless mode
-            if cfg.get("auto_eject_after_backup", False) and cfg.get("auto_eject_headless", True):
-                delay_min = cfg.get("auto_eject_delay_minutes", 2)
-                import time
-                if delay_min > 0:
-                    print(f"BackupSync: Waiting {delay_min} min before eject…")
-                    time.sleep(delay_min * 60)
-                ok_ej, msg = hdd_manager.spindown_hdd(root)
-                print(f"BackupSync: Spin Down — {msg}")
         app.quit()
 
     worker = BackupWorker(include_paths, dest, excludes)

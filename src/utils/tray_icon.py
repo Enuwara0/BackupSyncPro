@@ -204,19 +204,6 @@ class TrayIcon(QSystemTrayIcon):
                     act_backup = sub.addAction("▶ Quick Backup")
                     act_backup.setEnabled(is_conn)
                     act_backup.triggered.connect(make_backup_cb())
-                
-                # Eject / Mount
-                if profile.get("enable_eject_mount", True):
-                    if is_conn:
-                        act_eject = sub.addAction("⏏︎ Safe Eject")
-                        act_eject.triggered.connect(make_eject_cb())
-                    else:
-                        act_mount = sub.addAction("⏷ Mount")
-                        # Check if physically connected but unmounted
-                        dev = hdd_manager.find_device_by_uuid(uid)
-                        if not dev:
-                            act_mount.setEnabled(False)
-                        act_mount.triggered.connect(make_mount_cb())
                         
                 sub.addSeparator()
                 
