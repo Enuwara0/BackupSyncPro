@@ -295,13 +295,13 @@ def read_hdd_identity(root_path: str) -> Optional[Dict]:
     try:
         uid = get_native_uuid(root_path)
         if uid:
-            return {"id": uid, "label": Path(root_path).name or root_path}
+            return {"hdd_id": uid, "id": uid, "label": Path(root_path).name or root_path}
     except Exception:
         pass
     return None
 
 
-def initialise_hdd(root_path: str, label: str) -> Optional[Dict]:
+def initialise_hdd(root_path: str, label: str = "") -> Optional[Dict]:
     """
     Return the identity dict containing the drive's Native UUID.
     (No files written to HDD — read-only NTFS safe)
@@ -311,11 +311,17 @@ def initialise_hdd(root_path: str, label: str) -> Optional[Dict]:
         if not uid:
             return None
         return {
+            "hdd_id": uid,
             "id": uid,
-            "label": label,
+            "label": label or Path(root_path).name or "Portable HDD",
         }
     except Exception:
         return None
+
+
+def write_hdd_identity(root_path: str, label: str = "") -> Optional[Dict]:
+    """Alias for initialise_hdd."""
+    return initialise_hdd(root_path, label)
 
 
 _device_cache: Dict[str, str] = {}

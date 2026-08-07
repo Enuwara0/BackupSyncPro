@@ -143,11 +143,47 @@ class SettingsDialog(QDialog):
 
     # ── Page Builders ──────────────────────────────────────────
 
+    PRESETS = {
+        "Developer (Code/Web)": ["node_modules", ".git", "__pycache__", ".pio", "build", "dist", "venv", ".DS_Store"],
+        "Content Creator (Media)": [".pkf", "Proxies", "Media Cache Files", "Render Files", ".DS_Store"],
+        "General (Documents)": [".tmp", "~*", "Thumbs.db", ".DS_Store"],
+    }
+
     def _build_backup_page(self) -> QWidget:
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setSpacing(16)
         lay.setContentsMargins(24, 24, 24, 24)
+
+        # Drive Profile Template / Preset
+        lay.addWidget(self._section("Drive Profile Template"))
+
+        tpl_row = QHBoxLayout()
+        tpl_lbl = QLabel("Template Preset:")
+        tpl_lbl.setObjectName("subtextLabel")
+        tpl_row.addWidget(tpl_lbl)
+
+        self.preset_combo = QComboBox()
+        self.preset_combo.addItems([
+            "Custom (Manual)",
+            "Developer (Code/Web)",
+            "Content Creator (Media)",
+            "General (Documents)"
+        ])
+        self.preset_combo.setMinimumHeight(32)
+        saved_preset = self.active_profile.get("profile_preset", "Custom (Manual)")
+        if saved_preset in [
+            "Custom (Manual)", "Developer (Code/Web)", "Content Creator (Media)", "General (Documents)"
+        ]:
+            self.preset_combo.setCurrentText(saved_preset)
+        else:
+            self.preset_combo.setCurrentIndex(0)
+
+        self.preset_combo.currentIndexChanged.connect(self._on_preset_changed)
+        tpl_row.addWidget(self.preset_combo, 1)
+        lay.addLayout(tpl_row)
+
+        lay.addSpacing(12)
 
         # Drive Label
         lay.addWidget(self._section("Drive Profile"))
@@ -403,6 +439,12 @@ class SettingsDialog(QDialog):
         lbl.setObjectName("sectionLabel")
         return lbl
 
+    def _on_preset_changed(self, index: int):
+        preset_name = self.preset_combo.currentText()
+        if preset_name in self.PRESETS:
+            patterns = self.PRESETS[preset_name]
+            self.exclude_area.set_paths(patterns)
+
     def _browse_add_path(self, line_edit: QLineEdit, is_dir: bool):
         start = line_edit.text().strip() or os.path.expanduser("~")
         if is_dir:
@@ -439,6 +481,7 @@ class SettingsDialog(QDialog):
 
     def _save(self):
         # Backup tab
+        self.active_profile["profile_preset"]  = self.preset_combo.currentText()
         self.active_profile["hdd_label"]      = self.hdd_label_edit.text().strip()
         self.active_profile["include_paths"]  = self.include_area.get_paths()
         self.active_profile["dest_subfolder"] = self.dest_edit.text().strip()

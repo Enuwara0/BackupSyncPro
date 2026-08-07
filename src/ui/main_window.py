@@ -377,7 +377,11 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Error", "Failed to initialize HDD identity.")
             return
 
-        hdd_id = identity.get("hdd_id")
+        hdd_id = identity.get("hdd_id") or identity.get("id")
+        if not hdd_id:
+            QMessageBox.critical(self, "Error", "Could not read drive UUID/identifier.")
+            return
+
         label = identity.get("label", "Portable HDD")
 
         if "hdds" not in self.cfg:
@@ -390,9 +394,7 @@ class MainWindow(QMainWindow):
                 "include_paths": [],
                 "exclude_dirs": [".git", "__pycache__", "$RECYCLE.BIN", "System Volume Information"],
                 "auto_backup": True,
-                "auto_eject_after_backup": False,
-                "enable_backup": True,
-                "enable_eject_mount": False
+                "enable_backup": True
             }
             config.save(self.cfg)
             self._log(f"✅ Registered new HDD: '{label}' ({hdd_id[:8]})")
